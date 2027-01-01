@@ -5,6 +5,7 @@ import com.bluemoon.model.TamTru;
 import com.bluemoon.model.TamVang;
 
 import java.sql.*;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,14 +41,13 @@ public class TamTruTamVangDAO {
         return ds;
     }
 
-    public int insertTamTru(TamTru tt) throws SQLException {
+    public int insertTamTru(Connection c, TamTru tt) throws SQLException {
         String sql = """
                 INSERT INTO tam_tru (ho_ten, cccd, ho_khau_id,
                                      tu_ngay, den_ngay, ly_do)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """;
-        try (Connection c = DatabaseConnection.getConnection();
-             PreparedStatement ps =
+        try (PreparedStatement ps =
                      c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, tt.getHoTen());
             ps.setString(2, tt.getCccd());
@@ -131,6 +131,19 @@ public class TamTruTamVangDAO {
             ps.setInt(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) : null;
+            }
+        }
+    }
+
+    /** Nguoi nay con dot tam vang nao chua het han khong (ngay cuoi van tinh). */
+    public boolean conTamVangHieuLuc(Connection c, int nhanKhauId, LocalDate homNay)
+            throws SQLException {
+        String sql = "SELECT 1 FROM tam_vang WHERE nhan_khau_id = ? AND den_ngay >= ? LIMIT 1";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, nhanKhauId);
+            DaoUtil.setNgay(ps, 2, homNay);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
             }
         }
     }

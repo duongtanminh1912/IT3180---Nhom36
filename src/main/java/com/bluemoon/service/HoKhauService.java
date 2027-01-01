@@ -3,10 +3,14 @@ package com.bluemoon.service;
 import com.bluemoon.config.DatabaseConnection;
 import com.bluemoon.dao.*;
 import com.bluemoon.model.*;
+import com.bluemoon.util.CurrencyUtil;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** Nghiep vu quan ly ho khau, nhan khau, bien dong, tam tru va tam vang. */
 public class HoKhauService {
@@ -48,6 +52,11 @@ public class HoKhauService {
         hoKhauDAO.insert(h);
     }
 
+    /**
+     * Sua ho. Doi trang thai sang Da chuyen di thi moi nguoi con thuoc ho cung
+     * chuyen di theo, moi nguoi co mot dong bien dong (BUG-32). Khong lam vay thi
+     * danh sach nhan khau van dem ho la thuong tru.
+     */
     public void capNhatHo(HoKhau h) throws SQLException {
         kiemTraHo(h);
         kiemTraChuHo(h);
@@ -55,14 +64,27 @@ public class HoKhauService {
             throw new IllegalArgumentException(
                     "Mã hộ khẩu đã tồn tại");
         }
-        hoKhauDAO.update(h);
+        DatabaseConnection.giaoDich(c -> {
+            String trangThaiCu = hoKhauDAO.update(c, h);
+            if (!HoKhau.DANG_O.equals(trangThaiCu)
+                    || !HoKhau.DA_CHUYEN_DI.equals(h.getTrangThai())) {
+                return;
+            }
+            for (int nhanKhauId : nhanKhauDAO.findIdConO(c, h.getId())) {
+                bienDongDAO.insert(c, taoBienDong(nhanKhauId,
+                        BienDongNhanKhau.CHUYEN_DI, h.getId(), null,
+                        "Cả hộ chuyển đi"));
+                nhanKhauDAO.capNhatTrangThai(c, nhanKhauId, NhanKhau.DA_CHUYEN_DI);
+            }
+        });
     }
 
     /**
      * Xoa ho gia dinh.
      *
      * Ho da tung nop tien thi khong duoc xoa - xoa di la mat lich su thu chi.
-     * Truong hop chuyen di, hay doi trang thai thanh DA_CHUYEN_DI thay vi xoa.
+     * Ho con hoa don, xe hay khach tam tru cung vay (BUG-23). Truong hop chuyen
+     * di, hay doi trang thai thanh DA_CHUYEN_DI thay vi xoa.
      */
     public void xoaHo(int hoKhauId) throws SQLException {
         if (hoKhauDAO.coGiaoDich(hoKhauId)) {
@@ -76,20 +98,36 @@ public class HoKhauService {
                     "Hộ này còn " + dsNhanKhau.size()
                   + " nhân khẩu, hãy chuyển hoặc xoá hết trước");
         }
+        HoKhauDAO.DuLieuKem kem = hoKhauDAO.demDuLieuKem(hoKhauId);
+        if (!kem.rong()) {
+            throw new IllegalArgumentException(
+                    "Hộ này còn " + lietKe(kem.hoaDon(), "hoá đơn dịch vụ",
+                                           kem.xe(), "phương tiện",
+                                           kem.tamTru(), "đăng ký tạm trú")
+                  + " nên không thể xoá. "
+                  + "Nếu hộ chuyển đi, hãy đổi trạng thái thành Đã chuyển đi.");
+        }
         hoKhauDAO.delete(hoKhauId);
     }
 
     // ---------------------------- NHAN KHAU ----------------------------
 
+    // Moi cho doc danh sach nguoi deu dua nguoi het han tam vang ve Thuong tru
+    // truoc (BUG-31). Chuong trinh khong co tien trinh chay ngam nen day la luc
+    // som nhat trang thai cu co the bi nhin thay.
+
     public List<NhanKhau> layDanhSachNhanKhau() throws SQLException {
+        nhanKhauDAO.traVeThuongTruKhiHetHan(LocalDate.now());
         return nhanKhauDAO.findAll();
     }
 
     public List<NhanKhau> layNhanKhauCuaHo(int hoKhauId) throws SQLException {
+        nhanKhauDAO.traVeThuongTruKhiHetHan(LocalDate.now());
         return nhanKhauDAO.findByHoKhau(hoKhauId);
     }
 
     public List<NhanKhau> timNhanKhau(String tuKhoa) throws SQLException {
+        nhanKhauDAO.traVeThuongTruKhiHetHan(LocalDate.now());
         if (tuKhoa == null || tuKhoa.isBlank()) {
             return nhanKhauDAO.findAll();
         }
@@ -98,12 +136,29 @@ public class HoKhauService {
 
     public void themNhanKhau(NhanKhau nk) throws SQLException {
         kiemTraNhanKhau(nk);
+        if (!NhanKhau.THUONG_TRU.equals(nk.getTrangThai())) {
+            throw new IllegalArgumentException(
+                    "Nhân khẩu mới phải ở trạng thái Thường trú. "
+                  + "Thêm xong mới ghi biến động hoặc đăng ký tạm vắng.");
+        }
         if (nhanKhauDAO.trungCccd(nk.getCccd(), 0)) {
             throw new IllegalArgumentException("Số CCCD đã tồn tại");
         }
-        nhanKhauDAO.insert(nk);
+        DatabaseConnection.giaoDich(c -> {
+            if (nk.getHoKhauId() != null) {
+                kiemTraHoDangO(c, nk.getHoKhauId());
+            }
+            nhanKhauDAO.insert(c, nk);
+        });
     }
 
+    /**
+     * Sua thong tin nhan khau.
+     *
+     * Doi ho hoac doi trang thai tren form cung la mot bien dong nhan khau, nen
+     * duoc ghi vao lich su trong cung transaction (BUG-34). Truoc day chi dong
+     * nhan_khau thay doi, khong ai biet nguoi do chuyen di tu khi nao.
+     */
     public void capNhatNhanKhau(NhanKhau nk) throws SQLException {
         kiemTraNhanKhau(nk);
         if (nhanKhauDAO.trungCccd(nk.getCccd(), nk.getId())) {
@@ -118,14 +173,96 @@ public class HoKhauService {
         if (daRoiDi(nk.getTrangThai())) {
             chanChuHoRoiDi(hoLamChu);
         }
-        nhanKhauDAO.update(nk);
+        DatabaseConnection.giaoDich(c -> {
+            NhanKhau cu = nhanKhauDAO.findByIdForUpdate(c, nk.getId());
+            if (cu == null) {
+                throw new IllegalArgumentException("Không tìm thấy nhân khẩu");
+            }
+            BienDongNhanKhau bd = bienDongKhiSua(c, cu, nk);
+            nhanKhauDAO.update(c, nk);
+            if (bd != null) {
+                bienDongDAO.insert(c, bd);
+            }
+        });
     }
 
+    /**
+     * Bien dong tuong ung voi viec sua ho hoac trang thai, null khi khong doi gi
+     * trong hai thu do. Nem loi neu thay doi nay phai lam o man hinh khac.
+     */
+    private BienDongNhanKhau bienDongKhiSua(Connection c, NhanKhau cu, NhanKhau moi)
+            throws SQLException {
+        String tu  = cu.getTrangThai();
+        String den = moi.getTrangThai();
+        boolean doiTrangThai = !Objects.equals(tu, den);
+        boolean doiHo = !Objects.equals(cu.getHoKhauId(), moi.getHoKhauId());
+        if (!doiTrangThai && !doiHo) {
+            return null;
+        }
+        String ghiChu = NhanKhau.DA_MAT.equals(tu)
+                ? "Đính chính khi sửa nhân khẩu, trước đó ghi nhầm là đã mất"
+                : "Ghi tự động khi sửa nhân khẩu";
+
+        // Chuyen di hoac mat: ho dung yen de con biet nguoi do roi di tu dau
+        if (daRoiDi(den)) {
+            if (doiHo) {
+                throw new IllegalArgumentException(
+                        "Người đã chuyển đi hoặc đã mất thì giữ nguyên hộ cũ. "
+                      + "Nếu người này chuyển sang hộ khác trong chung cư, "
+                      + "hãy để trạng thái Thường trú.");
+            }
+            return taoBienDong(moi.getId(),
+                    NhanKhau.DA_MAT.equals(den) ? BienDongNhanKhau.TU
+                                                : BienDongNhanKhau.CHUYEN_DI,
+                    cu.getHoKhauId(), null, ghiChu);
+        }
+
+        // Tam vang can thoi gian va noi den, form nay khong co hai o do
+        if (doiTrangThai && NhanKhau.TAM_VANG.equals(den)) {
+            throw new IllegalArgumentException(
+                    "Hãy đăng ký tạm vắng ở tab Tạm trú / Tạm vắng "
+                  + "để ghi được thời gian và nơi đến.");
+        }
+        if (doiTrangThai && NhanKhau.TAM_VANG.equals(tu)
+                && tamDAO.conTamVangHieuLuc(c, moi.getId(), LocalDate.now())) {
+            throw new IllegalArgumentException(
+                    "Người này còn đăng ký tạm vắng chưa hết hạn. "
+                  + "Hãy kết thúc đăng ký đó ở tab Tạm trú / Tạm vắng.");
+        }
+
+        boolean quayLai = daRoiDi(tu);
+        if (!quayLai && !doiHo) {
+            return null;        // het tam vang, khong phai bien dong
+        }
+        if (moi.getHoKhauId() == null) {
+            throw new IllegalArgumentException(
+                    "Người đang ở phải thuộc một hộ. "
+                  + "Nếu người này dọn đi, hãy chọn trạng thái Đã chuyển đi.");
+        }
+        kiemTraHoDangO(c, moi.getHoKhauId());
+        boolean chuyenDen = quayLai || cu.getHoKhauId() == null;
+        return taoBienDong(moi.getId(),
+                chuyenDen ? BienDongNhanKhau.CHUYEN_DEN : BienDongNhanKhau.TACH_HO,
+                cu.getHoKhauId(), moi.getHoKhauId(), ghiChu);
+    }
+
+    /**
+     * Xoa nhan khau, chi danh cho nguoi nhap nham. Nguoi da co bien dong hoac tam
+     * vang thi khong duoc xoa, vi lich su do se mat theo (BUG-24).
+     */
     public void xoaNhanKhau(int nhanKhauId) throws SQLException {
         if (nhanKhauDAO.dangLaChuHo(nhanKhauId)) {
             throw new IllegalArgumentException(
                     "Người này đang là chủ hộ. "
                   + "Hãy đổi chủ hộ sang người khác trước khi xoá.");
+        }
+        NhanKhauDAO.LichSu lichSu = nhanKhauDAO.demLichSu(nhanKhauId);
+        if (!lichSu.rong()) {
+            throw new IllegalArgumentException(
+                    "Người này đã có " + lietKe(lichSu.bienDong(), "biến động",
+                                                lichSu.tamVang(), "đăng ký tạm vắng")
+                  + " nên không thể xoá. "
+                  + "Nếu người này không còn ở đây, hãy ghi biến động Chuyển đi.");
         }
         nhanKhauDAO.delete(nhanKhauId);
     }
@@ -148,57 +285,15 @@ public class HoKhauService {
                     "Ngày biến động không được ở tương lai");
         }
 
-        NhanKhau nk = nhanKhauDAO.findById(bd.getNhanKhauId());
-        if (nk == null) {
-            throw new IllegalArgumentException("Không tìm thấy nhân khẩu");
-        }
-        if (NhanKhau.DA_MAT.equals(nk.getTrangThai())) {
-            throw new IllegalArgumentException(
-                    "Người này đã mất, không ghi nhận thêm biến động được. "
-                  + "Nếu ghi nhầm, hãy sửa trạng thái ở danh sách nhân khẩu.");
-        }
-        // Ho cu lay tu CSDL, khong tin gia tri man hinh gui xuong (BUG-21)
-        bd.setHoKhauCuId(nk.getHoKhauId());
-        if (BienDongNhanKhau.CHUYEN_DI.equals(bd.getLoaiBienDong())
-                || BienDongNhanKhau.TU.equals(bd.getLoaiBienDong())) {
-            chanChuHoRoiDi(hoKhauDAO.findByChuHo(nk.getId()));
-        }
-
-        // Tach ho va chuyen den phai chuyen nguoi sang ho moi. Truoc day chi
-        // ghi lai bien dong ma nhan_khau.ho_khau_id khong doi (BUG-11), va
-        // ho_khau_moi_id tro toi ho khong ton tai van duoc luu (BUG-12).
-        boolean doiHo = BienDongNhanKhau.TACH_HO.equals(bd.getLoaiBienDong())
-                     || BienDongNhanKhau.CHUYEN_DEN.equals(bd.getLoaiBienDong());
-        if (doiHo) {
-            if (bd.getHoKhauMoiId() == null) {
-                throw new IllegalArgumentException(
-                        "Tách hộ hoặc chuyển đến phải chọn hộ mới");
-            }
-            HoKhau hoMoi = hoKhauDAO.findById(bd.getHoKhauMoiId());
-            if (hoMoi == null || !HoKhau.DANG_O.equals(hoMoi.getTrangThai())) {
-                throw new IllegalArgumentException(
-                        "Hộ mới không tồn tại hoặc đã chuyển đi");
-            }
-            // Chuyen den lai dung ho cu (vi du di hoc ve) la hop le; tach ho thi
-            // ho moi phai khac ho dang o.
-            if (BienDongNhanKhau.TACH_HO.equals(bd.getLoaiBienDong())
-                    && bd.getHoKhauMoiId().equals(nk.getHoKhauId())) {
-                throw new IllegalArgumentException(
-                        "Hộ mới trùng với hộ hiện tại của người này");
-            }
-            if (nhanKhauDAO.dangLaChuHo(bd.getNhanKhauId())) {
-                throw new IllegalArgumentException(
-                        "Người này đang là chủ hộ. Hãy đổi chủ hộ trước khi chuyển sang hộ khác.");
-            }
-        } else if (bd.getHoKhauMoiId() != null
-                && hoKhauDAO.findById(bd.getHoKhauMoiId()) == null) {
-            throw new IllegalArgumentException("Hộ mới không tồn tại");
-        }
-
         // Bien dong, trang thai va ho khau luon di cung nhau trong MOT
         // transaction (BUG-13): ghi nhan "chuyen di" ma van de trang thai
-        // THUONG_TRU thi bao cao nhan khau se sai.
+        // THUONG_TRU thi bao cao nhan khau se sai. Khoa nguoi do ngay tu dau de
+        // trang thai vua kiem tra khong doi truoc khi ghi.
         DatabaseConnection.giaoDich(c -> {
+            NhanKhau nk = nhanKhauDAO.findByIdForUpdate(c, bd.getNhanKhauId());
+            kiemTraBienDong(c, bd, nk);
+            // Ho cu lay tu CSDL, khong tin gia tri man hinh gui xuong (BUG-21)
+            bd.setHoKhauCuId(nk.getHoKhauId());
             bienDongDAO.insert(c, bd);
             switch (bd.getLoaiBienDong()) {
                 case BienDongNhanKhau.CHUYEN_DI ->
@@ -214,10 +309,75 @@ public class HoKhauService {
                     // TACH_HO: nguoi do van thuong tru, chi doi ho khau
                 }
             }
-            if (doiHo) {
+            if (doiHo(bd)) {
                 nhanKhauDAO.capNhatHoKhau(c, bd.getNhanKhauId(), bd.getHoKhauMoiId());
             }
         });
+    }
+
+    /** Bien dong lam nguoi do chuyen sang ho khac. */
+    private static boolean doiHo(BienDongNhanKhau bd) {
+        return BienDongNhanKhau.TACH_HO.equals(bd.getLoaiBienDong())
+            || BienDongNhanKhau.CHUYEN_DEN.equals(bd.getLoaiBienDong());
+    }
+
+    /** Bien dong co hop le voi tinh trang hien tai cua nguoi do khong. */
+    private void kiemTraBienDong(Connection c, BienDongNhanKhau bd, NhanKhau nk)
+            throws SQLException {
+        if (nk == null) {
+            throw new IllegalArgumentException("Không tìm thấy nhân khẩu");
+        }
+        if (nk.getNgaySinh() != null && bd.getNgayBienDong().isBefore(nk.getNgaySinh())) {
+            throw new IllegalArgumentException(
+                    "Ngày biến động không được trước ngày sinh ("
+                  + CurrencyUtil.ngay(nk.getNgaySinh()) + ")");
+        }
+        String loai = bd.getLoaiBienDong();
+        if (NhanKhau.DA_MAT.equals(nk.getTrangThai())) {
+            throw new IllegalArgumentException(
+                    "Người này đã mất, không ghi nhận thêm biến động được. "
+                  + "Nếu ghi nhầm, hãy sửa trạng thái ở danh sách nhân khẩu.");
+        }
+        // Nguoi da chuyen di thi khong tach ho hay chuyen di lan nua duoc
+        // (BUG-33, BUG-37): phai chuyen den truoc da.
+        if (NhanKhau.DA_CHUYEN_DI.equals(nk.getTrangThai())
+                && !BienDongNhanKhau.CHUYEN_DEN.equals(loai)
+                && !BienDongNhanKhau.TU.equals(loai)) {
+            throw new IllegalArgumentException(
+                    "Người này đã chuyển đi. "
+                  + "Nếu người này quay lại, hãy ghi biến động Chuyển đến trước.");
+        }
+        if (BienDongNhanKhau.CHUYEN_DI.equals(loai) || BienDongNhanKhau.TU.equals(loai)) {
+            chanChuHoRoiDi(hoKhauDAO.findByChuHo(nk.getId()));
+        }
+
+        // Tach ho va chuyen den phai chuyen nguoi sang ho moi. Truoc day chi
+        // ghi lai bien dong ma nhan_khau.ho_khau_id khong doi (BUG-11), va
+        // ho_khau_moi_id tro toi ho khong ton tai van duoc luu (BUG-12).
+        if (doiHo(bd)) {
+            if (bd.getHoKhauMoiId() == null) {
+                throw new IllegalArgumentException(
+                        "Tách hộ hoặc chuyển đến phải chọn hộ mới");
+            }
+            if (!hoKhauDAO.khoaNeuDangO(c, bd.getHoKhauMoiId())) {
+                throw new IllegalArgumentException(
+                        "Hộ mới không tồn tại hoặc đã chuyển đi");
+            }
+            // Chuyen den lai dung ho cu (vi du di hoc ve) la hop le; tach ho thi
+            // ho moi phai khac ho dang o.
+            if (BienDongNhanKhau.TACH_HO.equals(loai)
+                    && bd.getHoKhauMoiId().equals(nk.getHoKhauId())) {
+                throw new IllegalArgumentException(
+                        "Hộ mới trùng với hộ hiện tại của người này");
+            }
+            if (nhanKhauDAO.dangLaChuHo(bd.getNhanKhauId())) {
+                throw new IllegalArgumentException(
+                        "Người này đang là chủ hộ. Hãy đổi chủ hộ trước khi chuyển sang hộ khác.");
+            }
+        } else if (bd.getHoKhauMoiId() != null
+                && hoKhauDAO.findById(bd.getHoKhauMoiId()) == null) {
+            throw new IllegalArgumentException("Hộ mới không tồn tại");
+        }
     }
 
     public List<BienDongNhanKhau> layDanhSachBienDong() throws SQLException {
@@ -240,7 +400,10 @@ public class HoKhauService {
             throw new IllegalArgumentException("Chưa nhập họ tên");
         }
         kiemTraKhoangNgay(tt.getTuNgay(), tt.getDenNgay());
-        tamDAO.insertTamTru(tt);
+        DatabaseConnection.giaoDich(c -> {
+            kiemTraHoDangO(c, tt.getHoKhauId());
+            tamDAO.insertTamTru(c, tt);
+        });
     }
 
     public void xoaTamTru(int id) throws SQLException {
@@ -248,15 +411,21 @@ public class HoKhauService {
     }
 
     public List<TamVang> layDanhSachTamVang() throws SQLException {
+        nhanKhauDAO.traVeThuongTruKhiHetHan(LocalDate.now());
         return tamDAO.findAllTamVang();
     }
 
-    /** Dang ky tam vang, dong thoi doi trang thai nhan khau sang TAM_VANG. */
+    /**
+     * Dang ky tam vang, dong thoi doi trang thai nhan khau sang TAM_VANG. Dot da
+     * qua han (khai bo sung) thi chi luu lich su, nguoi do van Thuong tru.
+     */
     public void themTamVang(TamVang tv) throws SQLException {
         if (tv.getNhanKhauId() <= 0) {
             throw new IllegalArgumentException("Chưa chọn nhân khẩu");
         }
         kiemTraKhoangNgay(tv.getTuNgay(), tv.getDenNgay());
+        LocalDate homNay = LocalDate.now();
+        nhanKhauDAO.traVeThuongTruKhiHetHan(homNay);
         NhanKhau nk = nhanKhauDAO.findById(tv.getNhanKhauId());
         if (nk == null) {
             throw new IllegalArgumentException("Không tìm thấy nhân khẩu");
@@ -267,22 +436,25 @@ public class HoKhauService {
         }
         DatabaseConnection.giaoDich(c -> {
             tamDAO.insertTamVang(c, tv);
-            nhanKhauDAO.capNhatTrangThai(c, tv.getNhanKhauId(), NhanKhau.TAM_VANG);
+            if (!tv.getDenNgay().isBefore(homNay)) {
+                nhanKhauDAO.capNhatTrangThai(c, tv.getNhanKhauId(), NhanKhau.TAM_VANG);
+            }
         });
     }
 
     /**
      * Xoa (ket thuc) mot dang ky tam vang.
      *
-     * Neu nguoi do dang o trang thai TAM_VANG thi tra ve THUONG_TRU. Khong lam
-     * vay thi nguoi da ve van bi tinh la vang mat mai mai. Nguoi da chuyen di
-     * hoac da mat thi giu nguyen trang thai.
+     * Neu nguoi do dang o trang thai TAM_VANG va khong con dot nao khac chua het
+     * han thi tra ve THUONG_TRU. Khong lam vay thi nguoi da ve van bi tinh la
+     * vang mat mai mai. Nguoi da chuyen di hoac da mat thi giu nguyen trang thai.
      */
     public void xoaTamVang(int id) throws SQLException {
         DatabaseConnection.giaoDich(c -> {
             Integer nhanKhauId = tamDAO.findNhanKhauIdCuaTamVang(c, id);
             tamDAO.deleteTamVang(c, id);
-            if (nhanKhauId != null) {
+            if (nhanKhauId != null
+                    && !tamDAO.conTamVangHieuLuc(c, nhanKhauId, LocalDate.now())) {
                 nhanKhauDAO.capNhatTrangThaiNeu(c, nhanKhauId,
                         NhanKhau.TAM_VANG, NhanKhau.THUONG_TRU);
             }
@@ -300,6 +472,23 @@ public class HoKhauService {
     }
 
     public void themCanHo(CanHo ch) throws SQLException {
+        kiemTraCanHo(ch);
+        canHoDAO.insert(ch);
+    }
+
+    /**
+     * Sua can ho nhap sai so, tang, dien tich hoac loai (BUG-40).
+     *
+     * Khong dong toi phai_thu da sinh: dien tich moi chi tinh cho khoan thu tao
+     * tu luc nay, khoan cu da bao cho cu dan thi giu nguyen.
+     */
+    public void capNhatCanHo(CanHo ch) throws SQLException {
+        kiemTraCanHo(ch);
+        canHoDAO.update(ch);
+    }
+
+    /** Kiem tra chung cho them va sua can ho. ch.getId() la 0 khi them moi. */
+    private void kiemTraCanHo(CanHo ch) throws SQLException {
         if (ch.getSoCanHo() == null || ch.getSoCanHo().isBlank()) {
             throw new IllegalArgumentException("Chưa nhập số căn hộ");
         }
@@ -311,11 +500,10 @@ public class HoKhauService {
             throw new IllegalArgumentException("Tầng phải từ 1 đến 30");
         }
         ch.setSoCanHo(ch.getSoCanHo().trim());
-        if (canHoDAO.trungSoCanHo(ch.getSoCanHo())) {
+        if (canHoDAO.trungSoCanHo(ch.getSoCanHo(), ch.getId())) {
             throw new IllegalArgumentException(
                     "Căn hộ " + ch.getSoCanHo() + " đã tồn tại");
         }
-        canHoDAO.insert(ch);
     }
 
     // ------------------------- Kiem tra hop le -------------------------
@@ -359,8 +547,43 @@ public class HoKhauService {
         }
         if (HoKhau.DANG_O.equals(h.getTrangThai()) && daRoiDi(chuHo.getTrangThai())) {
             throw new IllegalArgumentException(
-                    "Chủ hộ đã chuyển đi hoặc đã mất, hãy chọn người khác trong hộ");
+                    "Chủ hộ đã chuyển đi hoặc đã mất, hãy chọn người khác trong hộ. "
+                  + "Nếu cả hộ quay lại: để trống chủ hộ rồi lưu, ghi biến động "
+                  + "Chuyển đến cho từng người, sau đó chọn lại chủ hộ.");
         }
+    }
+
+    /** Ho nhan them nguoi hoac khach tam tru phai ton tai va dang o (BUG-32). */
+    private void kiemTraHoDangO(Connection c, int hoKhauId) throws SQLException {
+        if (!hoKhauDAO.khoaNeuDangO(c, hoKhauId)) {
+            throw new IllegalArgumentException(
+                    "Hộ này không tồn tại hoặc đã chuyển đi, không thêm người vào được");
+        }
+    }
+
+    /** Dong bien dong he thong tu ghi, ngay la hom nay. */
+    private static BienDongNhanKhau taoBienDong(int nhanKhauId, String loai,
+                                                Integer hoCuId, Integer hoMoiId,
+                                                String ghiChu) {
+        BienDongNhanKhau bd = new BienDongNhanKhau();
+        bd.setNhanKhauId(nhanKhauId);
+        bd.setLoaiBienDong(loai);
+        bd.setNgayBienDong(LocalDate.now());
+        bd.setHoKhauCuId(hoCuId);
+        bd.setHoKhauMoiId(hoMoiId);
+        bd.setGhiChu(ghiChu);
+        return bd;
+    }
+
+    /** (2, "xe", 0, "hoa don", 1, "tam tru") -> "2 xe, 1 tam tru" */
+    private static String lietKe(Object... soVaTen) {
+        List<String> phan = new ArrayList<>();
+        for (int i = 0; i < soVaTen.length; i += 2) {
+            if ((int) soVaTen[i] > 0) {
+                phan.add(soVaTen[i] + " " + soVaTen[i + 1]);
+            }
+        }
+        return String.join(", ", phan);
     }
 
     private static boolean daRoiDi(String trangThaiNhanKhau) {

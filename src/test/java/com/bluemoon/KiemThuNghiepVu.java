@@ -222,6 +222,31 @@ public class KiemThuNghiepVu {
         bang("Go kem don vi", new BigDecimal("641750"),
                 CurrencyUtil.docTien("641.750 đ"));
 
+        // BUG-30: dau phay, dau cham co the la phan le, khong duoc xoa bo
+        BigDecimal donGiaLe = new BigDecimal("8500.5");
+        bang("Don gia le, dau phay", donGiaLe, CurrencyUtil.docTien("8500,5"));
+        bang("Don gia le, dau cham", donGiaLe, CurrencyUtil.docTien("8500.5"));
+        bang("Don gia le, hai chu so", donGiaLe, CurrencyUtil.docTien("8500,50"));
+        bang("Vua ngan cach nghin vua co phan le", donGiaLe, CurrencyUtil.docTien("8.500,5"));
+        bang("Cach viet cua may tinh tieng Anh", donGiaLe, CurrencyUtil.docTien("8,500.50"));
+        bang("Dau phay ngan cach nghin", new BigDecimal("641750"), CurrencyUtil.docTien("641,750"));
+        bang("Hai dau ngan cach", new BigDecimal("1234567"), CurrencyUtil.docTien("1.234.567"));
+        bang("Dau cach khong ngat dong chep tu Excel", new BigDecimal("641750"),
+                CurrencyUtil.docTien("641\u00A0750"));
+        bang("Hien ra form roi doc lai van nhu cu", donGiaLe,
+                CurrencyUtil.docTien(CurrencyUtil.so(donGiaLe)));
+        for (String saiDang : new String[]{"1.23.456", "1.2345", "8500,500", "0.500", "1.234,567",
+                                           "1e5", "12.34.56", "1,", ".5", "-"}) {
+            nemLoi("Viet khong ro nghia thi bao loi: " + saiDang,
+                    () -> CurrencyUtil.docTien(saiDang));
+        }
+        bang("So tien nop la so nguyen dong", new BigDecimal("641750"),
+                CurrencyUtil.docTienNguyen("641.750"));
+        nemLoi("So tien nop co phan le thi bao loi",
+                () -> CurrencyUtil.docTienNguyen("641750,5"));
+        dung("641750.00 la so nguyen dong", CurrencyUtil.laSoNguyen(new BigDecimal("641750.00")));
+        sai("641750.50 khong phai so nguyen dong", CurrencyUtil.laSoNguyen(new BigDecimal("641750.50")));
+
         nemLoi("Go chu thi bao loi",
                 () -> CurrencyUtil.docTien("mot trieu"));
         nemLoi("Bo trong thi bao loi",
@@ -470,6 +495,10 @@ public class KiemThuNghiepVu {
         dung("Xe chua co ngay ngung la dang gui", dangGui.dangGui());
         dangGui.setNgayNgung(homNay);
         sai("Xe co ngay ngung khong con dang gui", dangGui.dangGui());
+        dangGui.setNgayNgung(LocalDate.now());
+        sai("Dung ngay ngung thi khong con dang gui", dangGui.dangGui());
+        dangGui.setNgayNgung(LocalDate.now().plusDays(1));
+        dung("Hen ngung tu ngay mai thi hom nay van dang gui (BUG-29)", dangGui.dangGui());
         bang("Ten loai xe O_TO", "Ô tô", PhuongTien.tenLoaiXe(PhuongTien.O_TO));
     }
 
@@ -501,6 +530,11 @@ public class KiemThuNghiepVu {
         nemLoi("So tien am bi tu choi", () -> {
             HoaDonDichVu x = taoHoaDon();
             x.setSoTien(new BigDecimal("-1000"));
+            DichVuService.kiemTraHoaDon(x, homNay);
+        });
+        nemLoi("So tien co phan le bi tu choi", () -> {
+            HoaDonDichVu x = taoHoaDon();
+            x.setSoTien(new BigDecimal("150000.5"));
             DichVuService.kiemTraHoaDon(x, homNay);
         });
         nemLoi("Loai hoa don la bi tu choi", () -> {

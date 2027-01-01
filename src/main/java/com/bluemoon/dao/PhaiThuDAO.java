@@ -71,13 +71,36 @@ public class PhaiThuDAO {
      * FOR UPDATE la diem mau chot: neu hai may cung ghi nhan nop tien cho mot
      * khoan trong cung khoanh khac, nguoi thu hai phai doi va doc duoc so da
      * cap nhat. Khong co no, hai lan nop 100.000 d co the chi duoc ghi 100.000 d.
+     *
+     * Chi doc tu phai_thu, khong JOIN: FOR UPDATE tren mot cau JOIN khoa luon ca
+     * dong khoan_thu va ho_khau, khien hai ho khac nhau nop cung mot khoan cung
+     * phai cho nhau. Vi vay ket qua khong co ten khoan thu hay ten chu ho.
      */
     public PhaiThu findByIdForUpdate(Connection c, int id) throws SQLException {
-        try (PreparedStatement ps =
-                     c.prepareStatement(CHON + " WHERE pt.id = ? FOR UPDATE")) {
+        String sql = """
+                SELECT pt.id, pt.khoan_thu_id, pt.ho_khau_id,
+                       pt.so_tien_phai_nop, pt.so_tien_da_nop, pt.trang_thai
+                FROM phai_thu pt
+                WHERE pt.id = ? FOR UPDATE
+                """;
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? map(rs) : null;
+                return rs.next() ? mapCongNo(rs) : null;
+            }
+        }
+    }
+
+    /**
+     * Khoan thu cua mot dong phai thu, null neu khong ton tai. Doc khong khoa,
+     * de biet can khoa khoan thu nao TRUOC khi khoa dong phai thu.
+     */
+    public Integer layKhoanThuId(Connection c, int phaiThuId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT khoan_thu_id FROM phai_thu WHERE id = ?")) {
+            ps.setInt(1, phaiThuId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : null;
             }
         }
     }
@@ -156,7 +179,8 @@ public class PhaiThuDAO {
         return ds;
     }
 
-    private PhaiThu map(ResultSet rs) throws SQLException {
+    /** Cac cot cua rieng bang phai_thu. */
+    private PhaiThu mapCongNo(ResultSet rs) throws SQLException {
         PhaiThu pt = new PhaiThu();
         pt.setId(rs.getInt("id"));
         pt.setKhoanThuId(rs.getInt("khoan_thu_id"));
@@ -164,6 +188,11 @@ public class PhaiThuDAO {
         pt.setSoTienPhaiNop(rs.getBigDecimal("so_tien_phai_nop"));
         pt.setSoTienDaNop(rs.getBigDecimal("so_tien_da_nop"));
         pt.setTrangThai(rs.getString("trang_thai"));
+        return pt;
+    }
+
+    private PhaiThu map(ResultSet rs) throws SQLException {
+        PhaiThu pt = mapCongNo(rs);
         pt.setTenKhoanThu(rs.getString("ten_khoan_thu"));
         pt.setKyThu(rs.getString("ky_thu"));
         pt.setHanNop(DaoUtil.toLocalDate(rs.getDate("han_nop")));

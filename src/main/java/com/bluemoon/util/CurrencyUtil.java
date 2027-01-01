@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.ResolverStyle;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Dinh dang tien te va ngay thang theo kieu Viet Nam. Dung chung toan he thong. */
 public final class CurrencyUtil {
@@ -47,24 +48,64 @@ public final class CurrencyUtil {
         return NumberFormat.getInstance(VN).format(soTien);
     }
 
+    /*
+     * Ba cach viet so tien duoc chap nhan. Dau ngan cach hang nghin luon dung
+     * truoc DUNG ba chu so, dau thap phan dung truoc mot hoac hai chu so, nen
+     * khong the nham hai loai voi nhau.
+     */
+    /** 641750 | 8500,5 | 8500.50 */
+    private static final Pattern KHONG_NGAN_CACH =
+            Pattern.compile("-?\\d+([.,]\\d{1,2})?");
+    /** 641.750 | 1.234.567 | 8.500,50 */
+    private static final Pattern NGAN_CACH_CHAM =
+            Pattern.compile("-?[1-9]\\d{0,2}(\\.\\d{3})+(,\\d{1,2})?");
+    /** 641,750 | 1,234,567 | 8,500.50 */
+    private static final Pattern NGAN_CACH_PHAY =
+            Pattern.compile("-?[1-9]\\d{0,2}(,\\d{3})+(\\.\\d{1,2})?");
+
     /**
-     * Doc so tien nguoi dung go vao. Chap nhan ca "641.750", "641750" va
-     * "641 750" de nguoi dung khong phai nho dinh dang.
+     * Doc so tien nguoi dung go vao. Chap nhan "641.750", "641750", "641 750"
+     * va don gia co phan le nhu "8500,5".
+     *
+     * Khong duoc xoa het dau cham, dau phay roi doc phan con lai: "8500,5" se
+     * thanh 85005, don gia tang gap muoi ma khong ai bao gi (BUG-30). Cach viet
+     * nao khong ro nghia thi bao loi de nguoi dung go lai.
      */
     public static BigDecimal docTien(String nhapVao) {
         if (nhapVao == null || nhapVao.isBlank()) {
-            throw new IllegalArgumentException("Chua nhap so tien");
+            throw new IllegalArgumentException("Chưa nhập số tiền");
         }
-        String sach = nhapVao.replace(".", "")
-                             .replace(",", "")
-                             .replace(" ", "")
-                             .replace("đ", "")
-                             .trim();
-        try {
-            return new BigDecimal(sach);
-        } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException("So tien khong hop le: " + nhapVao);
+        // \u00A0 va \u202F la hai loai dau cach khong ngat dong, hay lan vao
+        // khi sao chep tu Excel hoac trang web.
+        String s = nhapVao.replaceAll("[\\s\\u00A0\\u202FđĐ]", "");
+        if (KHONG_NGAN_CACH.matcher(s).matches()) {
+            return new BigDecimal(s.replace(',', '.'));
         }
+        if (NGAN_CACH_CHAM.matcher(s).matches()) {
+            return new BigDecimal(s.replace(".", "").replace(',', '.'));
+        }
+        if (NGAN_CACH_PHAY.matcher(s).matches()) {
+            return new BigDecimal(s.replace(",", ""));
+        }
+        throw new IllegalArgumentException(
+                "Số tiền không hợp lệ: " + nhapVao.trim()
+              + ". Ví dụ cách viết đúng: 641.750");
+    }
+
+    /** Doc so tien nop hoac so tien hoa don: phai la so nguyen dong. */
+    public static BigDecimal docTienNguyen(String nhapVao) {
+        BigDecimal v = docTien(nhapVao);
+        if (!laSoNguyen(v)) {
+            throw new IllegalArgumentException(
+                    "Số tiền phải là số nguyên đồng, không có phần lẻ: " + nhapVao.trim()
+                  + ". Ví dụ cách viết đúng: 641.750");
+        }
+        return v;
+    }
+
+    /** 641750 va 641750.00 la so nguyen dong, 641750.5 thi khong. */
+    public static boolean laSoNguyen(BigDecimal soTien) {
+        return soTien.stripTrailingZeros().scale() <= 0;
     }
 
     /**

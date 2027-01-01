@@ -33,7 +33,9 @@ public class MainFrame extends JFrame {
         setTitle("BlueMoon — Quản lý thu phí chung cư");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setSize(1180, 720);
-        setMinimumSize(new Dimension(1000, 600));
+        // Hep hon muc nay thi nut cuoi cua thanh cong cu bi day xuong dong hai,
+        // khong con nhin thay
+        setMinimumSize(new Dimension(1080, 600));
         setLocationRelativeTo(null);
 
         tab.addTab("Hộ khẩu", panelHoKhau);

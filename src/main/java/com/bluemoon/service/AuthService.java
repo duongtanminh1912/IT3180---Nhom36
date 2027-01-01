@@ -77,7 +77,13 @@ public class AuthService {
         if (tk == null) {
             throw new IllegalStateException("Chưa đăng nhập");
         }
-        if (!PasswordUtil.check(matKhauCu, tk.getMatKhauHash())) {
+        // So voi mat khau dang luu trong CSDL, khong phai ban nho luc dang nhap:
+        // mat khau co the vua duoc dat lai o tab Tai khoan (BUG-35).
+        TaiKhoan hienTai = dao.findById(tk.getId());
+        if (hienTai == null) {
+            throw new IllegalStateException("Tài khoản này không còn tồn tại");
+        }
+        if (!PasswordUtil.check(matKhauCu, hienTai.getMatKhauHash())) {
             throw new IllegalArgumentException("Mật khẩu cũ không đúng");
         }
         kiemTraMatKhau(matKhauMoi, xacNhan);

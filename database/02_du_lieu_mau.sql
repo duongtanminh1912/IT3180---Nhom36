@@ -133,10 +133,11 @@ INSERT INTO bien_dong_nhan_khau
 VALUES
   (11, 'SINH',       '2018-06-30', 6, 'Sinh tại Bệnh viện Phụ sản Hà Nội'),
   (13, 'CHUYEN_DEN', '2024-08-30', 8, 'Chuyển từ quận Thanh Xuân'),
-  ( 8, 'CHUYEN_DI',  '2025-09-01', NULL, 'Đi học đại học tại TP.HCM');
+  (12, 'CHUYEN_DEN', '2024-06-18', 7, 'Chuyển từ quận Hà Đông');
 
+-- Di hoc xa la TAM VANG, khong phai chuyen di: nguoi nay van thuoc ho HK004.
 INSERT INTO tam_vang (nhan_khau_id, tu_ngay, den_ngay, noi_den, ly_do) VALUES
-  (8, '2025-09-01', '2026-06-30', 'TP. Hồ Chí Minh', 'Đi học đại học');
+  (8, '2025-09-01', '2029-06-30', 'TP. Hồ Chí Minh', 'Đi học đại học');
 
 INSERT INTO tam_tru (ho_ten, cccd, ho_khau_id, tu_ngay, den_ngay, ly_do) VALUES
   ('Nguyễn Thị Hoa', '001095020111', 5, '2026-08-01', '2026-12-31',

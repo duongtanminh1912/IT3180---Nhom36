@@ -54,14 +54,23 @@ public class ThuPhiService {
             // PhieuThuDAO.khoaSinhMa.
             phieuThuDAO.khoaSinhMa(c);
 
+            // Khoa khoan thu truoc, dong phai thu sau. Nguoi sua khoan thu cung
+            // khoa theo thu tu nay, neu nguoc nhau thi hai ben cho nhau mai.
+            Integer khoanThuId = phaiThuDAO.layKhoanThuId(c, phaiThuId);
+            if (khoanThuId == null) {
+                throw new IllegalArgumentException(
+                        "Không tìm thấy khoản phải nộp");
+            }
+            khoaKhoanDangThu(c, khoanThuId, ngayNop);
+
             // Khoa dong phai thu den het transaction. Xem chu thich trong
-            // PhaiThuDAO.findByIdForUpdate ve ly do.
+            // PhaiThuDAO.findByIdForUpdate ve ly do. Dong nay co the vua bi xoa
+            // boi nguoi sua khoan thu trong luc cho khoa o tren.
             PhaiThu pt = phaiThuDAO.findByIdForUpdate(c, phaiThuId);
             if (pt == null) {
                 throw new IllegalArgumentException(
                         "Không tìm thấy khoản phải nộp");
             }
-            kiemTraDangThu(c, pt.getKhoanThuId());
 
             BigDecimal conNo = pt.getConNo();
             if (conNo.signum() <= 0) {
@@ -118,8 +127,8 @@ public class ThuPhiService {
             c = DatabaseConnection.getConnection();
             c.setAutoCommit(false);
             phieuThuDAO.khoaSinhMa(c);
-            kiemTraDangThu(c, khoanThuId);
-            kiemTraNhanDongGop(c, khoanThuId, hoKhauId);
+            KhoanThu kt = khoaKhoanDangThu(c, khoanThuId, ngayNop);
+            kiemTraNhanDongGop(kt, hoKhauId);
 
             PhieuThu p = new PhieuThu();
             p.setMaPhieu(phieuThuDAO.sinhMaPhieu(c, ngayNop));
@@ -173,10 +182,11 @@ public class ThuPhiService {
             }
             // Khoan da dong la da chot so: huy phieu se lam so da thu thay doi
             // sau khi chot, nen phai mo lai truoc (BUG-18).
-            if (KhoanThu.DA_DONG.equals(khoanThuDAO.layTrangThai(c, p.getKhoanThuId()))) {
+            KhoanThu kt = khoanThuDAO.findByIdForShare(c, p.getKhoanThuId());
+            if (KhoanThu.DA_DONG.equals(kt.getTrangThai())) {
                 throw new IllegalArgumentException(
                         "Khoản thu này đã đóng, không huỷ phiếu được. "
-                      + "Mở lại khoản thu ở tab Khoản thu rồi huỷ.");
+                      + "Nhờ Trưởng ban mở lại khoản thu ở tab Khoản thu rồi huỷ.");
             }
 
             phieuThuDAO.danhDauHuy(c, phieuThuId, lyDo.trim(),
@@ -211,9 +221,8 @@ public class ThuPhiService {
      * Ghi dong gop vao khoan bat buoc se co phieu thu ma phai_thu khong tang,
      * lam hai cach tinh "da thu" trong thong ke lech nhau (BUG-17).
      */
-    private void kiemTraNhanDongGop(Connection c, int khoanThuId, int hoKhauId)
-            throws SQLException {
-        if (!KhoanThu.TU_NGUYEN.equals(khoanThuDAO.layLoai(c, khoanThuId))) {
+    private void kiemTraNhanDongGop(KhoanThu kt, int hoKhauId) throws SQLException {
+        if (kt.laBatBuoc()) {
             throw new IllegalArgumentException(
                     "Đây là khoản bắt buộc, hãy dùng Ghi nhận nộp tiền");
         }
@@ -236,17 +245,31 @@ public class ThuPhiService {
         }
     }
 
-    /** Khoan thu da dong thi khong nhan them tien. */
-    private void kiemTraDangThu(Connection c, int khoanThuId) throws SQLException {
-        String trangThai = khoanThuDAO.layTrangThai(c, khoanThuId);
-        if (trangThai == null) {
+    /**
+     * Khoa khoan thu roi kiem tra con nhan tien vao ngay nop nay khong.
+     *
+     * Giu khoa den het transaction de khong ai kip dong, sua hay xoa khoan thu
+     * trong luc dang ghi phieu (BUG-41).
+     */
+    private KhoanThu khoaKhoanDangThu(Connection c, int khoanThuId, LocalDate ngayNop)
+            throws SQLException {
+        KhoanThu kt = khoanThuDAO.findByIdForShare(c, khoanThuId);
+        if (kt == null) {
             throw new IllegalArgumentException("Không tìm thấy khoản thu");
         }
-        if (KhoanThu.DA_DONG.equals(trangThai)) {
+        if (KhoanThu.DA_DONG.equals(kt.getTrangThai())) {
             throw new IllegalArgumentException(
                     "Khoản thu này đã đóng, không nhận thêm tiền. "
-                  + "Mở lại khoản thu ở tab Khoản thu nếu cần.");
+                  + "Nhờ Trưởng ban mở lại khoản thu ở tab Khoản thu nếu cần.");
         }
+        // Nop truoc khi khoan thu bat dau thi phieu roi vao so quy cua ky khac,
+        // thuong la do go nham nam hoac thang (BUG-38).
+        if (ngayNop.isBefore(kt.getNgayBatDau())) {
+            throw new IllegalArgumentException(
+                    "Ngày nộp không được trước ngày bắt đầu của khoản thu ("
+                  + CurrencyUtil.ngay(kt.getNgayBatDau()) + ")");
+        }
+        return kt;
     }
 
     public List<PhaiThu> layCongNoConLai(int hoKhauId) throws SQLException {
@@ -276,6 +299,10 @@ public class ThuPhiService {
         if (soTien == null || soTien.signum() <= 0) {
             throw new IllegalArgumentException(
                     "Số tiền phải lớn hơn 0");
+        }
+        if (!CurrencyUtil.laSoNguyen(soTien)) {
+            throw new IllegalArgumentException(
+                    "Số tiền phải là số nguyên đồng");
         }
     }
 

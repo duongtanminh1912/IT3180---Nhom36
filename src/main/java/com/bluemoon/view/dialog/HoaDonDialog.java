@@ -91,7 +91,7 @@ public class HoaDonDialog extends JDialog {
             hoaDon.setHoKhauId(ho.getId());
             hoaDon.setLoai(MA_LOAI[cbLoai.getSelectedIndex()]);
             hoaDon.setKy(txtKy.getText().trim());
-            hoaDon.setSoTien(CurrencyUtil.docTien(txtSoTien.getText()));
+            hoaDon.setSoTien(CurrencyUtil.docTienNguyen(txtSoTien.getText()));
             hoaDon.setNgayThongBao(CurrencyUtil.docNgay(txtNgayThongBao.getText()));
 
             daLuu = true;

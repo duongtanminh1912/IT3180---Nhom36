@@ -145,14 +145,17 @@ public class ThongKeDAO {
      *
      * Khoan tu nguyen khong co so phai thu nen khong co ty le hoan thanh. Thay
      * vao do quan tam ba con so: bao nhieu ho da dong, tong duoc bao nhieu, va
-     * muc dong trung binh.
+     * trung binh moi HO dong bao nhieu. Mot ho dong hai lan van la mot ho, nen
+     * phai chia cho so ho chu khong dung AVG, von chia cho so phieu (BUG-39).
      */
     public List<DongGop> thongKeDongGop(String kyThu) throws SQLException {
         String sql = """
                 SELECT kt.ten_khoan_thu,
                        COUNT(DISTINCT p.ho_khau_id) AS so_ho_dong_gop,
                        COALESCE(SUM(p.so_tien), 0)  AS tong_thu,
-                       COALESCE(ROUND(AVG(p.so_tien)), 0) AS muc_trung_binh
+                       COALESCE(ROUND(SUM(p.so_tien)
+                           / NULLIF(COUNT(DISTINCT p.ho_khau_id), 0)), 0)
+                           AS muc_trung_binh
                 FROM khoan_thu kt
                 LEFT JOIN phieu_thu p
                        ON p.khoan_thu_id = kt.id AND p.da_huy = 0

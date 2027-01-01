@@ -9,6 +9,7 @@ import com.bluemoon.view.UiUtil;
 import javax.swing.*;
 import java.awt.*;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Hop thoai them hoac sua nhan khau. */
@@ -22,8 +23,9 @@ public class NhanKhauDialog extends JDialog {
     private final JTextField txtDienThoai = new JTextField(16);
     private final JComboBox<HoKhau> cbHoKhau = new JComboBox<>();
     private final JTextField txtQuanHe   = new JTextField(16);
-    private final JComboBox<String> cbTrangThai = new JComboBox<>(
-            new String[]{"Thường trú", "Tạm vắng", "Đã chuyển đi", "Đã mất"});
+    private final JComboBox<String> cbTrangThai = new JComboBox<>();
+    /** Ma trang thai cua tung dong trong cbTrangThai, cung thu tu. */
+    private final List<String> maTrangThai = new ArrayList<>();
 
     private final NhanKhau nhanKhau;
     private boolean daLuu = false;
@@ -60,6 +62,20 @@ public class NhanKhauDialog extends JDialog {
         form.them("Thuộc hộ:", cbHoKhau);
         form.them("Quan hệ với chủ hộ:", txtQuanHe);
         form.them("Trạng thái:", cbTrangThai);
+        themTrangThai(NhanKhau.THUONG_TRU, "Thường trú");
+        if (sanCo == null) {
+            cbTrangThai.setEnabled(false);
+            form.themGoiY("Người mới luôn là Thường trú, ghi biến động sau khi đã thêm");
+        } else {
+            // Khong cho chon Tam vang o day: phai dang ky o tab Tam tru / Tam
+            // vang de co thoi gian va noi den. Chi hien khi nguoi do dang vang.
+            if (NhanKhau.TAM_VANG.equals(sanCo.getTrangThai())) {
+                themTrangThai(NhanKhau.TAM_VANG, "Tạm vắng");
+            }
+            themTrangThai(NhanKhau.DA_CHUYEN_DI, "Đã chuyển đi");
+            themTrangThai(NhanKhau.DA_MAT, "Đã mất");
+            form.themGoiY("Đổi hộ hoặc trạng thái sẽ tự ghi vào lịch sử biến động, ngày hôm nay");
+        }
 
         JButton btnLuu = UiUtil.nutChinh("Lưu");
         JButton btnHuy = UiUtil.nut("Huỷ");
@@ -75,6 +91,11 @@ public class NhanKhauDialog extends JDialog {
         pack();
         setLocationRelativeTo(cha);
         getRootPane().setDefaultButton(btnLuu);
+    }
+
+    private void themTrangThai(String ma, String ten) {
+        maTrangThai.add(ma);
+        cbTrangThai.addItem(ten);
     }
 
     private void napDuLieu(NhanKhau nk, List<HoKhau> dsHo) {
@@ -93,13 +114,7 @@ public class NhanKhauDialog extends JDialog {
             case "NU"  -> 1;
             default    -> 2;
         });
-        cbTrangThai.setSelectedIndex(switch (
-                nk.getTrangThai() == null ? "" : nk.getTrangThai()) {
-            case NhanKhau.THUONG_TRU   -> 0;
-            case NhanKhau.TAM_VANG     -> 1;
-            case NhanKhau.DA_CHUYEN_DI -> 2;
-            default                    -> 3;
-        });
+        cbTrangThai.setSelectedIndex(maTrangThai.indexOf(nk.getTrangThai()));
 
         if (nk.getHoKhauId() != null) {
             for (int i = 0; i < dsHo.size(); i++) {
@@ -127,12 +142,7 @@ public class NhanKhauDialog extends JDialog {
             HoKhau ho = (HoKhau) cbHoKhau.getSelectedItem();
             nhanKhau.setHoKhauId(ho == null ? null : ho.getId());
             nhanKhau.setQuanHeChuHo(txtQuanHe.getText().trim());
-            nhanKhau.setTrangThai(switch (cbTrangThai.getSelectedIndex()) {
-                case 0  -> NhanKhau.THUONG_TRU;
-                case 1  -> NhanKhau.TAM_VANG;
-                case 2  -> NhanKhau.DA_CHUYEN_DI;
-                default -> NhanKhau.DA_MAT;
-            });
+            nhanKhau.setTrangThai(maTrangThai.get(cbTrangThai.getSelectedIndex()));
             if (nhanKhau.getNgayThem() == null) {
                 nhanKhau.setNgayThem(LocalDate.now());
             }

@@ -4,6 +4,7 @@ import com.bluemoon.dao.HoaDonDichVuDAO;
 import com.bluemoon.dao.PhuongTienDAO;
 import com.bluemoon.model.HoaDonDichVu;
 import com.bluemoon.model.PhuongTien;
+import com.bluemoon.util.CurrencyUtil;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -68,6 +69,9 @@ public class DichVuService {
     /**
      * Ngung gui xe tu mot ngay. Xe khong bi xoa de giu lich su; tu ky thu sau,
      * xe nay khong con duoc dem vao phi gui xe.
+     *
+     * Ngay ngung co the o tuong lai. Truoc ngay do xe van la dang gui, van tinh
+     * phi (BUG-29) va van doi duoc sang ngay ngung khac.
      */
     public void ngungGuiXe(PhuongTien pt, LocalDate ngayNgung) throws SQLException {
         if (!pt.dangGui()) {
@@ -187,6 +191,9 @@ public class DichVuService {
         hd.setKy(ky);
         if (hd.getSoTien() == null || hd.getSoTien().signum() <= 0) {
             throw new IllegalArgumentException("Số tiền phải lớn hơn 0");
+        }
+        if (!CurrencyUtil.laSoNguyen(hd.getSoTien())) {
+            throw new IllegalArgumentException("Số tiền phải là số nguyên đồng");
         }
         if (hd.getNgayThongBao() == null) {
             throw new IllegalArgumentException("Chưa nhập ngày thông báo");

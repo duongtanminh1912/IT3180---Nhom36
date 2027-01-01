@@ -88,7 +88,7 @@ public class DongGopDialog extends JDialog {
     }
 
     public BigDecimal getSoTien() {
-        return CurrencyUtil.docTien(txtSoTien.getText());
+        return CurrencyUtil.docTienNguyen(txtSoTien.getText());
     }
 
     public LocalDate getNgayNop() {

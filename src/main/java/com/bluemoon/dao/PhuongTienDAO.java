@@ -4,6 +4,7 @@ import com.bluemoon.config.DatabaseConnection;
 import com.bluemoon.model.PhuongTien;
 
 import java.sql.*;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,12 +20,17 @@ public class PhuongTienDAO {
             JOIN can_ho ch  ON ch.id = hk.can_ho_id
             """;
 
-    /** Xe dang gui len truoc, roi theo can ho. */
-    private static final String SAP_XEP =
-            " ORDER BY (pt.ngay_ngung IS NOT NULL), ch.tang, ch.so_can_ho, pt.bien_so";
+    /**
+     * Xe dang gui len truoc, roi theo can ho. Tham so la ngay hom nay: xe hen
+     * ngung trong tuong lai van xep cung nhom dang gui (BUG-29).
+     */
+    private static final String SAP_XEP = """
+             ORDER BY (pt.ngay_ngung IS NOT NULL AND pt.ngay_ngung <= ?),
+                      ch.tang, ch.so_can_ho, pt.bien_so
+            """;
 
     public List<PhuongTien> findAll() throws SQLException {
-        return truyVan(CHON + SAP_XEP);
+        return truyVan(CHON + SAP_XEP, LocalDate.now());
     }
 
     /** Tim theo bien so, so can ho hoac ma ho khau. */
@@ -34,12 +40,12 @@ public class PhuongTienDAO {
                     OR hk.ma_ho_khau LIKE ?
                 """ + SAP_XEP;
         String mau = "%" + tuKhoa + "%";
-        return truyVan(sql, mau, mau, mau);
+        return truyVan(sql, mau, mau, mau, LocalDate.now());
     }
 
     public List<PhuongTien> findByHoKhau(int hoKhauId) throws SQLException {
         String sql = CHON + " WHERE pt.ho_khau_id = ?" + SAP_XEP;
-        return truyVan(sql, hoKhauId);
+        return truyVan(sql, hoKhauId, LocalDate.now());
     }
 
     public int insert(PhuongTien pt) throws SQLException {

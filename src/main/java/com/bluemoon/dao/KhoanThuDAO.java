@@ -35,6 +35,35 @@ public class KhoanThuDAO {
         }
     }
 
+    /**
+     * Doc khoan thu va giu rieng dong do den het transaction. Dung truoc khi
+     * sua, xoa hoac them ho: trong luc giu khoa, khong ai ghi duoc phieu thu
+     * vao khoan nay (BUG-41).
+     */
+    public KhoanThu findByIdForUpdate(Connection c, int id) throws SQLException {
+        return docVaKhoa(c, id, " FOR UPDATE");
+    }
+
+    /**
+     * Doc khoan thu va khoa chung, dung khi thu tien: nhieu nguoi cung thu mot
+     * khoan van chay song song, nhung khong ai dong, sua hay xoa duoc khoan do
+     * cho toi khi thu xong.
+     */
+    public KhoanThu findByIdForShare(Connection c, int id) throws SQLException {
+        return docVaKhoa(c, id, " LOCK IN SHARE MODE");
+    }
+
+    private KhoanThu docVaKhoa(Connection c, int id, String kieuKhoa)
+            throws SQLException {
+        try (PreparedStatement ps =
+                     c.prepareStatement(CHON + " WHERE id = ?" + kieuKhoa)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? map(rs) : null;
+            }
+        }
+    }
+
     /** Danh sach ky thu da co, dung do vao o chon tren man hinh thong ke. */
     public List<String> layDanhSachKy() throws SQLException {
         String sql = "SELECT DISTINCT ky_thu FROM khoan_thu ORDER BY ky_thu DESC";
@@ -85,34 +114,6 @@ public class KhoanThuDAO {
         }
     }
 
-    public void update(KhoanThu kt) throws SQLException {
-        try (Connection c = DatabaseConnection.getConnection()) {
-            update(c, kt);
-        }
-    }
-
-    /** Trang thai DANG_THU / DA_DONG cua mot khoan thu, null neu khong co. */
-    public String layTrangThai(Connection c, int khoanThuId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT trang_thai FROM khoan_thu WHERE id = ?")) {
-            ps.setInt(1, khoanThuId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        }
-    }
-
-    /** Loai khoan thu (BAT_BUOC / TU_NGUYEN), null neu khong ton tai. */
-    public String layLoai(Connection c, int khoanThuId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT loai FROM khoan_thu WHERE id = ?")) {
-            ps.setInt(1, khoanThuId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        }
-    }
-
     public void capNhatTrangThai(int khoanThuId, String trangThai) throws SQLException {
         try (Connection c = DatabaseConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(
@@ -123,13 +124,16 @@ public class KhoanThuDAO {
         }
     }
 
-    /** Cap nhat trong transaction cua nguoi goi. */
+    /**
+     * Cap nhat trong transaction cua nguoi goi. Khong ghi trang_thai: dong va mo
+     * lai khoan thu di qua capNhatTrangThai, noi co kiem tra quyen.
+     */
     public void update(Connection c, KhoanThu kt) throws SQLException {
         String sql = """
                 UPDATE khoan_thu
                 SET ten_khoan_thu = ?, loai = ?, cach_tinh = ?, doi_tuong = ?,
                     don_gia = ?, ky_thu = ?, ngay_bat_dau = ?, han_nop = ?,
-                    trang_thai = ?, ghi_chu = ?
+                    ghi_chu = ?
                 WHERE id = ?
                 """;
         try (PreparedStatement ps = c.prepareStatement(sql)) {
@@ -141,17 +145,15 @@ public class KhoanThuDAO {
             ps.setString(6, kt.getKyThu());
             DaoUtil.setNgay(ps, 7, kt.getNgayBatDau());
             DaoUtil.setNgay(ps, 8, kt.getHanNop());
-            ps.setString(9, kt.getTrangThai());
-            ps.setString(10, kt.getGhiChu());
-            ps.setInt(11, kt.getId());
+            ps.setString(9, kt.getGhiChu());
+            ps.setInt(10, kt.getId());
             ps.executeUpdate();
         }
     }
 
     /** Xoa khoan thu. Cac dong phai_thu di kem bi xoa theo (ON DELETE CASCADE). */
-    public void delete(int id) throws SQLException {
-        try (Connection c = DatabaseConnection.getConnection();
-             PreparedStatement ps =
+    public void delete(Connection c, int id) throws SQLException {
+        try (PreparedStatement ps =
                      c.prepareStatement("DELETE FROM khoan_thu WHERE id = ?")) {
             ps.setInt(1, id);
             ps.executeUpdate();
@@ -165,14 +167,16 @@ public class KhoanThuDAO {
      * xoa nua - sua se lam sai lech so sach da thu. Phieu da huy van con trong
      * bang va van tro toi phai_thu, nen bo qua chung se lam lenh xoa vap khoa
      * ngoai (BUG-16).
+     *
+     * Chi goi sau findByIdForUpdate va tren cung ket noi: dem truoc khi khoa thi
+     * phieu cua nguoi khac co the chen vao giua luc dem va luc ghi (BUG-41).
      */
-    public int demPhieuThu(int khoanThuId) throws SQLException {
+    public int demPhieuThu(Connection c, int khoanThuId) throws SQLException {
         String sql = """
                 SELECT COUNT(*) FROM phieu_thu
                 WHERE khoan_thu_id = ?
                 """;
-        try (Connection c = DatabaseConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, khoanThuId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();

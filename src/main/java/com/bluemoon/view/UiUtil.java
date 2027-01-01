@@ -54,7 +54,7 @@ public final class UiUtil {
     public static void hienLoi(Component cha, Exception ex) {
         if (ex instanceof IllegalArgumentException
                 || ex instanceof IllegalStateException) {
-            canhBao(cha, ex.getMessage());
+            canhBao(cha, ngatDong(ex.getMessage(), 80));
         } else {
             ex.printStackTrace();
             baoLoi(cha, "Không thao tác được với cơ sở dữ liệu.\n\n"

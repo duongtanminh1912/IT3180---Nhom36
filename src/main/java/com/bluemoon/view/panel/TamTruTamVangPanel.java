@@ -90,7 +90,7 @@ public class TamTruTamVangPanel extends JPanel {
         thanh.add(btnXoa);
         thanh.add(btnLamMoi);
         thanh.add(Box.createHorizontalStrut(16));
-        thanh.add(UiUtil.nhan("Xoá đăng ký sẽ đưa nhân khẩu về trạng thái Thường trú"));
+        thanh.add(UiUtil.nhan("Hết hạn hoặc xoá đăng ký thì nhân khẩu tự về trạng thái Thường trú"));
 
         p.add(thanh, BorderLayout.NORTH);
         p.add(new JScrollPane(bangTamVang), BorderLayout.CENTER);

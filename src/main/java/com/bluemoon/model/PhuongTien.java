@@ -6,8 +6,10 @@ import java.time.LocalDate;
  * Phuong tien cua mot ho, dung de tinh phi gui xe (khoan thu THEO_SO_LUONG).
  *
  * Xe ngung gui khong bi xoa ma dat ngay_ngung, de van tra loi duoc cau hoi
- * "thang truoc ho nay gui bao nhieu xe". Chi xe chua co ngay_ngung moi duoc
- * dem khi phat sinh dot thu (xem HoKhauDAO.findDangO).
+ * "thang truoc ho nay gui bao nhieu xe". ngay_ngung la ngay dau tien xe khong
+ * con gui, co the la mot ngay trong tuong lai neu chu xe bao truoc.
+ *
+ * Xe nao bi tinh phi trong mot dot thu: xem HoKhauDAO.truyVanTinhPhi.
  */
 public class PhuongTien {
 
@@ -49,9 +51,12 @@ public class PhuongTien {
     public String getSoCanHo()              { return soCanHo; }
     public void setSoCanHo(String v)        { this.soCanHo = v; }
 
-    /** Con dang gui xe, tuc la con duoc tinh phi. */
+    /**
+     * Hom nay xe con gui khong. Da hen ngay ngung nhung chua toi ngay do thi
+     * van la dang gui (BUG-29).
+     */
     public boolean dangGui() {
-        return ngayNgung == null;
+        return ngayNgung == null || ngayNgung.isAfter(LocalDate.now());
     }
 
     public String getTenLoaiXe() {

@@ -11,6 +11,7 @@ import com.bluemoon.view.table.NhanKhauTableModel;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -137,7 +138,7 @@ public class NhanKhauPanel extends JPanel {
     // ---------------------------- Thao tac -----------------------------
 
     private void themNhanKhau() {
-        UiUtil.chayNen(this, service::layDanhSachHo, dsHo -> {
+        UiUtil.chayNen(this, service::layHoDangO, dsHo -> {
             NhanKhauDialog hop = new NhanKhauDialog(
                     SwingUtilities.getWindowAncestor(this), null, dsHo);
             hop.setVisible(true);
@@ -157,7 +158,16 @@ public class NhanKhauPanel extends JPanel {
             UiUtil.canhBao(this, "Hãy chọn một người trong bảng");
             return;
         }
-        UiUtil.chayNen(this, service::layDanhSachHo, dsHo -> {
+        UiUtil.chayNen(this, () -> {
+            // Chi chuyen nguoi sang ho dang o; ho hien tai cua nguoi do van phai
+            // co trong danh sach du ho ay da chuyen di
+            List<HoKhau> ds = new ArrayList<>(service.layHoDangO());
+            if (nk.getHoKhauId() != null
+                    && ds.stream().noneMatch(h -> h.getId() == nk.getHoKhauId())) {
+                ds.add(service.layHo(nk.getHoKhauId()));
+            }
+            return ds;
+        }, dsHo -> {
             NhanKhauDialog hop = new NhanKhauDialog(
                     SwingUtilities.getWindowAncestor(this), nk, dsHo);
             hop.setVisible(true);
@@ -193,7 +203,7 @@ public class NhanKhauPanel extends JPanel {
     private void ghiNhanBienDong() {
         UiUtil.chayNen(this,
                 () -> new Object[]{service.layDanhSachNhanKhau(),
-                                   service.layDanhSachHo()},
+                                   service.layHoDangO()},
                 duLieu -> {
                     @SuppressWarnings("unchecked")
                     List<NhanKhau> dsNhanKhau = (List<NhanKhau>) duLieu[0];

@@ -96,7 +96,7 @@ public class ThuTienDialog extends JDialog {
     /** Cho nguoi thu thay ngay ho se con no bao nhieu sau lan nop nay. */
     private void capNhatConLai() {
         try {
-            BigDecimal nop = CurrencyUtil.docTien(txtSoTien.getText());
+            BigDecimal nop = CurrencyUtil.docTienNguyen(txtSoTien.getText());
             BigDecimal conLai = phaiThu.getConNo().subtract(nop);
 
             if (nop.signum() <= 0) {
@@ -135,7 +135,7 @@ public class ThuTienDialog extends JDialog {
     }
 
     public BigDecimal getSoTien() {
-        return CurrencyUtil.docTien(txtSoTien.getText());
+        return CurrencyUtil.docTienNguyen(txtSoTien.getText());
     }
 
     public LocalDate getNgayNop() {

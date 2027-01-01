@@ -79,6 +79,10 @@ ALTER TABLE ho_khau
 
 -- ---------------------------------------------------------------------
 -- 5. Bien dong nhan khau: chuyen den, chuyen di, sinh, tu, tach ho
+--
+--    Cac bang 5, 6, 7, 11, 12 giu lich su cua nguoi va cua ho, nen khoa ngoai
+--    dung ON DELETE RESTRICT: con lich su thi khong xoa duoc dong goc. Ung
+--    dung da chan truoc va bao ro ly do, day la lop chan thu hai.
 -- ---------------------------------------------------------------------
 CREATE TABLE bien_dong_nhan_khau (
   id              INT AUTO_INCREMENT PRIMARY KEY,
@@ -89,7 +93,7 @@ CREATE TABLE bien_dong_nhan_khau (
   ho_khau_moi_id  INT NULL,
   ghi_chu         VARCHAR(255),
   CONSTRAINT fk_biendong_nhankhau FOREIGN KEY (nhan_khau_id)
-      REFERENCES nhan_khau(id) ON DELETE CASCADE,
+      REFERENCES nhan_khau(id) ON DELETE RESTRICT,
   CONSTRAINT fk_biendong_hokhau_cu  FOREIGN KEY (ho_khau_cu_id)
       REFERENCES ho_khau(id) ON DELETE SET NULL,
   CONSTRAINT fk_biendong_hokhau_moi FOREIGN KEY (ho_khau_moi_id)
@@ -108,7 +112,7 @@ CREATE TABLE tam_tru (
   den_ngay    DATE NOT NULL,
   ly_do       VARCHAR(255),
   CONSTRAINT fk_tamtru_hokhau FOREIGN KEY (ho_khau_id)
-      REFERENCES ho_khau(id) ON DELETE CASCADE,
+      REFERENCES ho_khau(id) ON DELETE RESTRICT,
   CONSTRAINT chk_tamtru_ngay CHECK (den_ngay >= tu_ngay)
 ) ENGINE=InnoDB;
 
@@ -123,7 +127,7 @@ CREATE TABLE tam_vang (
   noi_den       VARCHAR(255),
   ly_do         VARCHAR(255),
   CONSTRAINT fk_tamvang_nhankhau FOREIGN KEY (nhan_khau_id)
-      REFERENCES nhan_khau(id) ON DELETE CASCADE,
+      REFERENCES nhan_khau(id) ON DELETE RESTRICT,
   CONSTRAINT chk_tamvang_ngay CHECK (den_ngay >= tu_ngay)
 ) ENGINE=InnoDB;
 
@@ -154,7 +158,9 @@ CREATE TABLE khoan_thu (
   ngay_tao       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT uq_ten_ky UNIQUE (ten_khoan_thu, ky_thu),
   CONSTRAINT fk_khoanthu_taikhoan FOREIGN KEY (nguoi_tao_id)
-      REFERENCES tai_khoan(id)
+      REFERENCES tai_khoan(id),
+  CONSTRAINT chk_khoanthu_dongia CHECK (don_gia >= 0),
+  CONSTRAINT chk_khoanthu_hannop CHECK (han_nop >= ngay_bat_dau)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -175,7 +181,8 @@ CREATE TABLE phai_thu (
   CONSTRAINT fk_phaithu_khoanthu FOREIGN KEY (khoan_thu_id)
       REFERENCES khoan_thu(id) ON DELETE CASCADE,
   CONSTRAINT fk_phaithu_hokhau FOREIGN KEY (ho_khau_id)
-      REFERENCES ho_khau(id)
+      REFERENCES ho_khau(id),
+  CONSTRAINT chk_phaithu_danop CHECK (so_tien_da_nop BETWEEN 0 AND so_tien_phai_nop)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -214,6 +221,7 @@ CREATE TABLE phieu_thu (
 
 -- ---------------------------------------------------------------------
 -- 11. v2.0 - phuong tien de tinh phi gui xe
+--     ngay_ngung la ngay dau tien xe khong con gui; NULL khi chua hen ngung.
 -- ---------------------------------------------------------------------
 CREATE TABLE phuong_tien (
   id            INT AUTO_INCREMENT PRIMARY KEY,
@@ -223,7 +231,9 @@ CREATE TABLE phuong_tien (
   ngay_dang_ky  DATE NOT NULL,
   ngay_ngung    DATE NULL,
   CONSTRAINT fk_phuongtien_hokhau FOREIGN KEY (ho_khau_id)
-      REFERENCES ho_khau(id) ON DELETE CASCADE
+      REFERENCES ho_khau(id) ON DELETE RESTRICT,
+  CONSTRAINT chk_phuongtien_ngay CHECK (ngay_ngung IS NULL
+                                        OR ngay_ngung >= ngay_dang_ky)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -238,7 +248,8 @@ CREATE TABLE hoa_don_dich_vu (
   ngay_thong_bao   DATE NOT NULL,
   CONSTRAINT uq_ho_loai_ky UNIQUE (ho_khau_id, loai, ky),
   CONSTRAINT fk_hoadon_hokhau FOREIGN KEY (ho_khau_id)
-      REFERENCES ho_khau(id) ON DELETE CASCADE
+      REFERENCES ho_khau(id) ON DELETE RESTRICT,
+  CONSTRAINT chk_hoadon_tien CHECK (so_tien > 0)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------

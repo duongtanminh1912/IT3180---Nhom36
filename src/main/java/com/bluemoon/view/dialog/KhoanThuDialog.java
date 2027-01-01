@@ -54,6 +54,7 @@ public class KhoanThuDialog extends JDialog {
         oDonGia.add(txtDonGia, BorderLayout.CENTER);
         oDonGia.add(lblDonVi, BorderLayout.EAST);
         form.them("Đơn giá:", oDonGia);
+        form.themGoiY("Viết 8.500 hoặc 8500. Phần lẻ dùng dấu phẩy, ví dụ 8500,5");
 
         form.them("Kỳ thu:", txtKyThu);
         form.themGoiY("Tháng ghi dạng 2026-09, đợt quyên góp ghi dạng DOT-2026-01");

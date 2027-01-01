@@ -4,6 +4,7 @@ import com.bluemoon.config.DatabaseConnection;
 import com.bluemoon.model.NhanKhau;
 
 import java.sql.*;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,6 +50,29 @@ public class NhanKhauDAO {
         }
     }
 
+    /**
+     * Doc mot nguoi va khoa dong do den het transaction. Cho nao kiem tra trang
+     * thai roi moi ghi thi phai doc qua day, neu khong hai nguoi cung bam mot luc
+     * deu qua duoc buoc kiem tra.
+     *
+     * Chi doc tu nhan_khau, khong JOIN, de khong khoa lay dong ho_khau. Vi vay
+     * ket qua khong co ma ho khau va so can ho.
+     */
+    public NhanKhau findByIdForUpdate(Connection c, int id) throws SQLException {
+        String sql = """
+                SELECT id, ho_ten, ngay_sinh, gioi_tinh, cccd, so_dien_thoai,
+                       ho_khau_id, quan_he_chu_ho, ngay_them, trang_thai
+                FROM nhan_khau
+                WHERE id = ? FOR UPDATE
+                """;
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? mapNguoi(rs) : null;
+            }
+        }
+    }
+
     /** Tim theo ho ten, CCCD hoac so can ho. */
     public List<NhanKhau> timKiem(String tuKhoa) throws SQLException {
         String sql = CHON + """
@@ -73,15 +97,15 @@ public class NhanKhauDAO {
         return ds;
     }
 
-    public int insert(NhanKhau nk) throws SQLException {
+    /** Them trong transaction cua nguoi goi. */
+    public int insert(Connection c, NhanKhau nk) throws SQLException {
         String sql = """
                 INSERT INTO nhan_khau
                     (ho_ten, ngay_sinh, gioi_tinh, cccd, so_dien_thoai,
                      ho_khau_id, quan_he_chu_ho, ngay_them, trang_thai)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
-        try (Connection c = DatabaseConnection.getConnection();
-             PreparedStatement ps =
+        try (PreparedStatement ps =
                      c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ganThamSo(ps, nk);
             ps.executeUpdate();
@@ -94,7 +118,8 @@ public class NhanKhauDAO {
         }
     }
 
-    public void update(NhanKhau nk) throws SQLException {
+    /** Sua trong transaction cua nguoi goi. */
+    public void update(Connection c, NhanKhau nk) throws SQLException {
         String sql = """
                 UPDATE nhan_khau
                 SET ho_ten = ?, ngay_sinh = ?, gioi_tinh = ?, cccd = ?,
@@ -102,8 +127,7 @@ public class NhanKhauDAO {
                     ngay_them = ?, trang_thai = ?
                 WHERE id = ?
                 """;
-        try (Connection c = DatabaseConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             ganThamSo(ps, nk);
             ps.setInt(10, nk.getId());
             ps.executeUpdate();
@@ -142,6 +166,87 @@ public class NhanKhauDAO {
             ps.setInt(2, id);
             ps.setString(3, tuTrangThai);
             ps.executeUpdate();
+        }
+    }
+
+    /**
+     * Id nhung nguoi con thuoc ho (thuong tru hoac tam vang), khoa lai de doi
+     * trang thai cung luc voi ho (BUG-32).
+     */
+    public List<Integer> findIdConO(Connection c, int hoKhauId) throws SQLException {
+        String sql = """
+                SELECT id FROM nhan_khau
+                WHERE ho_khau_id = ? AND trang_thai IN ('THUONG_TRU','TAM_VANG')
+                ORDER BY id
+                FOR UPDATE
+                """;
+        List<Integer> ds = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, hoKhauId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ds.add(rs.getInt(1));
+                }
+            }
+        }
+        return ds;
+    }
+
+    /**
+     * Dua ve Thuong tru nhung nguoi dang Tam vang ma moi dot tam vang deu da het
+     * han (BUG-31). Goi truoc khi hien danh sach.
+     *
+     * MAX la NULL khi khong co dot nao, phep so sanh khi do khong dung nen nguoi
+     * do duoc giu nguyen.
+     *
+     * Doc truoc, chi UPDATE khi that su co nguoi het han: UPDATE luon khoa cac
+     * dong no quet qua, khong nen chay moi lan mo man hinh.
+     */
+    public void traVeThuongTruKhiHetHan(LocalDate homNay) throws SQLException {
+        String dieuKien = """
+                 WHERE nk.trang_thai = 'TAM_VANG'
+                   AND (SELECT MAX(tv.den_ngay) FROM tam_vang tv
+                         WHERE tv.nhan_khau_id = nk.id) < ?
+                """;
+        try (Connection c = DatabaseConnection.getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT 1 FROM nhan_khau nk" + dieuKien + " LIMIT 1")) {
+                DaoUtil.setNgay(ps, 1, homNay);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return;
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE nhan_khau nk SET nk.trang_thai = 'THUONG_TRU'" + dieuKien)) {
+                DaoUtil.setNgay(ps, 1, homNay);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /** Lich su cua mot nguoi: so bien dong va so dot tam vang. */
+    public record LichSu(int bienDong, int tamVang) {
+        public boolean rong() {
+            return bienDong + tamVang == 0;
+        }
+    }
+
+    /** Dem lich su cua mot nguoi, de khong xoa nguoi lam mat theo (BUG-24). */
+    public LichSu demLichSu(int nhanKhauId) throws SQLException {
+        String sql = """
+                SELECT (SELECT COUNT(*) FROM bien_dong_nhan_khau WHERE nhan_khau_id = ?),
+                       (SELECT COUNT(*) FROM tam_vang            WHERE nhan_khau_id = ?)
+                """;
+        try (Connection c = DatabaseConnection.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, nhanKhauId);
+            ps.setInt(2, nhanKhauId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new LichSu(rs.getInt(1), rs.getInt(2));
+            }
         }
     }
 
@@ -220,7 +325,8 @@ public class NhanKhauDAO {
         return ds;
     }
 
-    private NhanKhau map(ResultSet rs) throws SQLException {
+    /** Cac cot cua rieng bang nhan_khau. */
+    private NhanKhau mapNguoi(ResultSet rs) throws SQLException {
         NhanKhau nk = new NhanKhau();
         nk.setId(rs.getInt("id"));
         nk.setHoTen(rs.getString("ho_ten"));
@@ -232,6 +338,11 @@ public class NhanKhauDAO {
         nk.setQuanHeChuHo(rs.getString("quan_he_chu_ho"));
         nk.setNgayThem(DaoUtil.toLocalDate(rs.getDate("ngay_them")));
         nk.setTrangThai(rs.getString("trang_thai"));
+        return nk;
+    }
+
+    private NhanKhau map(ResultSet rs) throws SQLException {
+        NhanKhau nk = mapNguoi(rs);
         nk.setMaHoKhau(rs.getString("ma_ho_khau"));
         nk.setSoCanHo(rs.getString("so_can_ho"));
         return nk;

@@ -2,6 +2,7 @@ package com.bluemoon.dao;
 
 import com.bluemoon.config.DatabaseConnection;
 import com.bluemoon.model.HoKhau;
+import com.bluemoon.model.KhoanThu;
 
 import java.sql.*;
 import java.util.ArrayList;
@@ -11,12 +12,12 @@ import java.util.List;
 public class HoKhauDAO {
 
     /**
-     * Cau SELECT dung chung.
+     * Cac cot va cac bang dung chung cho moi cau SELECT.
      *
      * Dem nhan khau bang cau con thay vi JOIN + GROUP BY: mot ho co the chua co
      * nhan khau nao, va cach nay giu nguyen so dong tra ve dung bang so ho.
      */
-    private static final String CHON = """
+    private static final String COT = """
             SELECT hk.id, hk.ma_ho_khau, hk.can_ho_id, hk.chu_ho_id,
                    hk.ngay_lap, hk.trang_thai,
                    ch.so_can_ho, ch.tang, ch.dien_tich,
@@ -24,10 +25,15 @@ public class HoKhauDAO {
                    (SELECT COUNT(*) FROM nhan_khau n
                      WHERE n.ho_khau_id = hk.id
                        AND n.trang_thai IN ('THUONG_TRU','TAM_VANG')) AS so_nhan_khau
+            """;
+
+    private static final String TU = """
             FROM ho_khau hk
             JOIN can_ho ch ON ch.id = hk.can_ho_id
             LEFT JOIN nhan_khau nk ON nk.id = hk.chu_ho_id
             """;
+
+    private static final String CHON = COT + TU;
 
     public List<HoKhau> findAll() throws SQLException {
         String sql = CHON + " ORDER BY ch.tang, ch.so_can_ho";
@@ -37,55 +43,82 @@ public class HoKhauDAO {
     }
 
     public List<HoKhau> findDangO() throws SQLException {
+        String sql = CHON + """
+                 WHERE hk.trang_thai = 'DANG_O'
+                 ORDER BY ch.tang, ch.so_can_ho
+                """;
         try (Connection c = DatabaseConnection.getConnection()) {
-            return findDangO(c, null);
+            return truyVan(c, sql);
         }
     }
 
     /**
-     * Danh sach ho dang o, dung khi phat sinh dot thu.
+     * Cac ho dang o, dung khi phat sinh mot khoan thu moi.
      *
      * Nhan Connection tu ben ngoai de tham gia cung transaction voi cac thao tac
      * khac. Neu DAO tu mo ket noi rieng, no se nam o transaction khac va lenh
      * rollback se khong con tac dung.
-     *
-     * @param loaiXe XE_MAY hoac O_TO khi khoan thu tinh theo so luong xe;
-     *               de null cho cac cach tinh khac.
      */
-    public List<HoKhau> findDangO(Connection c, String loaiXe) throws SQLException {
+    public List<HoKhau> findDangO(Connection c, KhoanThu kt) throws SQLException {
+        return truyVanTinhPhi(c, kt, "hk.trang_thai = 'DANG_O'", false);
+    }
+
+    /** Cac ho DANG CO trong khoan thu nay, ke ca ho nay da chuyen di. */
+    public List<HoKhau> findTrongKhoan(Connection c, KhoanThu kt) throws SQLException {
+        return truyVanTinhPhi(c, kt, """
+                EXISTS (SELECT 1 FROM phai_thu p
+                         WHERE p.ho_khau_id = hk.id AND p.khoan_thu_id = ?)
+                """, true);
+    }
+
+    /** Cac ho dang o nhung CHUA co trong khoan thu nay (BUG-28). */
+    public List<HoKhau> findChuaCoTrongKhoan(Connection c, KhoanThu kt) throws SQLException {
+        return truyVanTinhPhi(c, kt, """
+                hk.trang_thai = 'DANG_O'
+                AND NOT EXISTS (SELECT 1 FROM phai_thu p
+                                 WHERE p.ho_khau_id = hk.id AND p.khoan_thu_id = ?)
+                """, true);
+    }
+
+    /**
+     * Cac ho kem so xe phai tinh phi trong mot khoan thu.
+     *
+     * Xe bi tinh phi khi co gui trong thoi gian cua khoan thu: dang ky khong
+     * muon hon han nop va tinh den ngay bat dau van chua ngung. Khong xet "hom
+     * nay con gui khong": xe hen ngung thang sau thi thang nay van phai tra
+     * (BUG-29), con xe moi dang ky thi khong phai tra cho khoan cua thang truoc.
+     *
+     * @param dieuKien menh de WHERE
+     * @param theoId   true khi dieuKien co mot dau ? danh cho id khoan thu
+     */
+    private List<HoKhau> truyVanTinhPhi(Connection c, KhoanThu kt, String dieuKien,
+                                        boolean theoId) throws SQLException {
         // Cot dem xe chi can khi khoan thu tinh theo so luong phuong tien.
-        // Cac truong hop khac tra ve 0 de cau lenh khong phai JOIN them bang.
-        String demXe = (loaiXe == null)
+        // Cac truong hop khac tra ve 0 de cau lenh khong phai dem them bang.
+        boolean demXe = KhoanThu.THEO_SO_LUONG.equals(kt.getCachTinh());
+        String cotDemXe = !demXe
                 ? "0"
                 : """
                   (SELECT COUNT(*) FROM phuong_tien pt
                     WHERE pt.ho_khau_id = hk.id
                       AND pt.loai_xe = ?
-                      AND pt.ngay_ngung IS NULL)
+                      AND pt.ngay_dang_ky <= ?
+                      AND (pt.ngay_ngung IS NULL OR pt.ngay_ngung > ?))
                   """;
-
-        String sql = """
-                SELECT hk.id, hk.ma_ho_khau, hk.can_ho_id, hk.chu_ho_id,
-                       hk.ngay_lap, hk.trang_thai,
-                       ch.so_can_ho, ch.tang, ch.dien_tich,
-                       nk.ho_ten AS ten_chu_ho,
-                       (SELECT COUNT(*) FROM nhan_khau n
-                         WHERE n.ho_khau_id = hk.id
-                           AND n.trang_thai IN ('THUONG_TRU','TAM_VANG'))
-                           AS so_nhan_khau,
-                """ + demXe + """
-                       AS so_luong_tinh_phi
-                FROM ho_khau hk
-                JOIN can_ho ch ON ch.id = hk.can_ho_id
-                LEFT JOIN nhan_khau nk ON nk.id = hk.chu_ho_id
-                WHERE hk.trang_thai = 'DANG_O'
-                ORDER BY ch.tang, ch.so_can_ho
-                """;
+        String sql = COT + ", " + cotDemXe + " AS so_luong_tinh_phi " + TU
+                   + " WHERE " + dieuKien
+                   + " ORDER BY ch.tang, ch.so_can_ho";
 
         List<HoKhau> ds = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
-            if (loaiXe != null) {
-                ps.setString(1, loaiXe);
+            int viTri = 1;
+            if (demXe) {
+                ps.setString(viTri++, kt.getDoiTuong());
+                DaoUtil.setNgay(ps, viTri++, kt.getHanNop());
+                DaoUtil.setNgay(ps, viTri++, kt.getNgayBatDau());
+            }
+            if (theoId) {
+                ps.setInt(viTri, kt.getId());
             }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -170,52 +203,50 @@ public class HoKhauDAO {
         }
     }
 
-    public void update(HoKhau h) throws SQLException {
+    /**
+     * Sua ho trong transaction cua nguoi goi. Doi can ho hoac chuyen di thi
+     * trang thai can ho cu va moi cung doi theo (BUG-06 mo rong).
+     *
+     * @return trang thai cua ho TRUOC khi sua, de tang nghiep vu biet ho nay co
+     *         vua chuyen di hay khong (BUG-32)
+     */
+    public String update(Connection c, HoKhau h) throws SQLException {
+        int canHoCu;
+        String trangThaiCu;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT can_ho_id, trang_thai FROM ho_khau WHERE id = ? FOR UPDATE")) {
+            ps.setInt(1, h.getId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException("Không tìm thấy hộ khẩu");
+                }
+                canHoCu = rs.getInt("can_ho_id");
+                trangThaiCu = rs.getString("trang_thai");
+            }
+        }
+        if (HoKhau.DANG_O.equals(h.getTrangThai())) {
+            CanHoDAO.khoaVaKiemTraTrong(c, h.getCanHoId(), h.getId());
+        }
         String sql = """
                 UPDATE ho_khau
                 SET ma_ho_khau = ?, can_ho_id = ?, chu_ho_id = ?,
                     ngay_lap = ?, trang_thai = ?
                 WHERE id = ?
                 """;
-        // Doi can ho hoac chuyen di thi trang thai can ho cu va moi phai doi
-        // theo, trong cung transaction (BUG-06 mo rong).
-        try (Connection c = DatabaseConnection.getConnection()) {
-            c.setAutoCommit(false);
-            try {
-                Integer canHoCu = null;
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT can_ho_id FROM ho_khau WHERE id = ? FOR UPDATE")) {
-                    ps.setInt(1, h.getId());
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            canHoCu = rs.getInt(1);
-                        }
-                    }
-                }
-                if (HoKhau.DANG_O.equals(h.getTrangThai())) {
-                    CanHoDAO.khoaVaKiemTraTrong(c, h.getCanHoId(), h.getId());
-                }
-                try (PreparedStatement ps = c.prepareStatement(sql)) {
-                    ps.setString(1, h.getMaHoKhau());
-                    ps.setInt(2, h.getCanHoId());
-                    DaoUtil.setInt(ps, 3, h.getChuHoId());
-                    DaoUtil.setNgay(ps, 4, h.getNgayLap());
-                    ps.setString(5, h.getTrangThai());
-                    ps.setInt(6, h.getId());
-                    ps.executeUpdate();
-                }
-                if (canHoCu != null && canHoCu != h.getCanHoId()) {
-                    CanHoDAO.tinhLaiTrangThai(c, canHoCu);
-                }
-                CanHoDAO.tinhLaiTrangThai(c, h.getCanHoId());
-                c.commit();
-            } catch (SQLException | RuntimeException ex) {
-                c.rollback();
-                throw ex;
-            } finally {
-                c.setAutoCommit(true);
-            }
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, h.getMaHoKhau());
+            ps.setInt(2, h.getCanHoId());
+            DaoUtil.setInt(ps, 3, h.getChuHoId());
+            DaoUtil.setNgay(ps, 4, h.getNgayLap());
+            ps.setString(5, h.getTrangThai());
+            ps.setInt(6, h.getId());
+            ps.executeUpdate();
         }
+        if (canHoCu != h.getCanHoId()) {
+            CanHoDAO.tinhLaiTrangThai(c, canHoCu);
+        }
+        CanHoDAO.tinhLaiTrangThai(c, h.getCanHoId());
+        return trangThaiCu;
     }
 
     /**
@@ -266,6 +297,21 @@ public class HoKhauDAO {
     }
 
     /**
+     * Ho co dang o khong, khoa chung dong do den het transaction. Dung khi them
+     * nguoi vao ho: trong luc giu khoa, khong ai doi duoc ho sang Da chuyen di
+     * (BUG-32).
+     */
+    public boolean khoaNeuDangO(Connection c, int hoKhauId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT trang_thai FROM ho_khau WHERE id = ? LOCK IN SHARE MODE")) {
+            ps.setInt(1, hoKhauId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && HoKhau.DANG_O.equals(rs.getString(1));
+            }
+        }
+    }
+
+    /**
      * Nguoi nay da la chu ho cua mot ho khac (khac boQuaHoId) chua.
      * Mot nguoi chi duoc lam chu mot ho (BUG-10).
      */
@@ -300,6 +346,32 @@ public class HoKhauDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getInt(1) > 0;
+            }
+        }
+    }
+
+    /** Nhung thu gan voi mot ho ngoai cong no: hoa don, xe, khach tam tru. */
+    public record DuLieuKem(int hoaDon, int xe, int tamTru) {
+        public boolean rong() {
+            return hoaDon + xe + tamTru == 0;
+        }
+    }
+
+    /** Dem du lieu gan voi mot ho, de khong xoa ho lam mat theo (BUG-23). */
+    public DuLieuKem demDuLieuKem(int hoKhauId) throws SQLException {
+        String sql = """
+                SELECT (SELECT COUNT(*) FROM hoa_don_dich_vu WHERE ho_khau_id = ?),
+                       (SELECT COUNT(*) FROM phuong_tien     WHERE ho_khau_id = ?),
+                       (SELECT COUNT(*) FROM tam_tru         WHERE ho_khau_id = ?)
+                """;
+        try (Connection c = DatabaseConnection.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            for (int i = 1; i <= 3; i++) {
+                ps.setInt(i, hoKhauId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new DuLieuKem(rs.getInt(1), rs.getInt(2), rs.getInt(3));
             }
         }
     }

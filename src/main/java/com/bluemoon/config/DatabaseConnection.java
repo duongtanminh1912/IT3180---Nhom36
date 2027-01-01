@@ -132,22 +132,43 @@ public final class DatabaseConnection {
         void chay(Connection c) throws SQLException;
     }
 
+    /** Ma loi cua MySQL khi hai transaction cho khoa cua nhau (deadlock). */
+    private static final int MA_LOI_DEADLOCK = 1213;
+    private static final int SO_LAN_CHAY_TOI_DA = 3;
+
     /**
      * Chay mot nhom lenh trong MOT transaction: tat ca thanh cong thi commit,
-     * co loi o bat ky buoc nao thi rollback toan bo.
+     * co loi o bat ky buoc nao thi rollback toan bo va bao dung loi goc.
+     *
+     * Hai nguoi lam hai viec cham vao cung nhung dong, vi du mot nguoi chuyen ca
+     * ho di con nguoi kia tach ho cho mot nguoi trong ho do, co the cho khoa cua
+     * nhau. MySQL khi do huy tron mot ben. Ben bi huy chua ghi gi nen chay lai tu
+     * dau, ke ca cac buoc kiem tra trong viec, thay vi bao loi ky thuat.
      */
     public static void giaoDich(ViecGiaoDich viec) throws SQLException {
-        try (Connection c = getConnection()) {
-            c.setAutoCommit(false);
+        for (int lan = 1; ; lan++) {
             try {
-                viec.chay(c);
-                c.commit();
-            } catch (SQLException | RuntimeException ex) {
-                c.rollback();
-                throw ex;
-            } finally {
-                c.setAutoCommit(true);
+                chayMotLan(viec);
+                return;
+            } catch (SQLException ex) {
+                if (ex.getErrorCode() != MA_LOI_DEADLOCK || lan == SO_LAN_CHAY_TOI_DA) {
+                    throw ex;
+                }
             }
+        }
+    }
+
+    private static void chayMotLan(ViecGiaoDich viec) throws SQLException {
+        Connection c = getConnection();
+        try {
+            c.setAutoCommit(false);
+            viec.chay(c);
+            c.commit();
+        } catch (SQLException | RuntimeException ex) {
+            rollbackGiuLoi(c, ex);
+            throw ex;
+        } finally {
+            dongEm(c);
         }
     }
 }

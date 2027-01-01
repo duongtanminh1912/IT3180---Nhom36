@@ -3,13 +3,16 @@ package com.bluemoon.view.panel;
 import com.bluemoon.model.KhoanThu;
 import com.bluemoon.service.KhoanThuService;
 import com.bluemoon.util.CurrencyUtil;
+import com.bluemoon.util.Session;
 import com.bluemoon.view.UiUtil;
+import com.bluemoon.view.dialog.BoSungHoDialog;
 import com.bluemoon.view.dialog.KhoanThuDialog;
 import com.bluemoon.view.table.KhoanThuTableModel;
 
 import javax.swing.*;
 import javax.swing.event.ListSelectionEvent;
 import java.awt.*;
+import java.sql.SQLException;
 
 /**
  * Man hinh danh muc khoan thu.
@@ -55,9 +58,11 @@ public class KhoanThuPanel extends JPanel {
         JButton btnXoa    = UiUtil.nut("Xoá");
         JButton btnLamMoi = UiUtil.nut("Làm mới");
         JButton btnDong   = UiUtil.nut("Đóng / Mở lại");
+        JButton btnBoSung = UiUtil.nut("Bổ sung hộ mới");
 
         btnTao.addActionListener(e -> taoKhoanThu());
         btnDong.addActionListener(e -> doiTrangThai());
+        btnBoSung.addActionListener(e -> boSungHo());
         btnSua.addActionListener(e -> suaKhoanThu());
         btnXoa.addActionListener(e -> xoaKhoanThu());
         btnLamMoi.addActionListener(e -> napDanhSach());
@@ -65,11 +70,12 @@ public class KhoanThuPanel extends JPanel {
         thanh.add(btnTao);
         thanh.add(btnSua);
         thanh.add(btnXoa);
+        thanh.add(btnBoSung);
         thanh.add(btnDong);
         thanh.add(btnLamMoi);
         thanh.add(Box.createHorizontalStrut(16));
         thanh.add(UiUtil.nhan(
-                "Khoản bắt buộc phát sinh nghĩa vụ cho mọi hộ ngay khi tạo"));
+                "Khoản bắt buộc phát sinh cho mọi hộ đang ở lúc tạo"));
         return thanh;
     }
 
@@ -90,12 +96,20 @@ public class KhoanThuPanel extends JPanel {
             lblChiTiet.setText(" ");
             return;
         }
-        UiUtil.chayNen(this,
-                () -> service.demHoPhatSinh(kt.getId()),
-                soHo -> lblChiTiet.setText(kt.laBatBuoc()
-                        ? "Khoản này đã phát sinh nghĩa vụ cho " + soHo + " hộ"
-                        : "Khoản tự nguyện: không phát sinh nghĩa vụ, "
-                          + "tiền chỉ ghi nhận khi hộ thực sự nộp"));
+        UiUtil.chayNen(this, () -> moTaPhatSinh(kt), lblChiTiet::setText);
+    }
+
+    /** Dong mo ta duoi bang: bao nhieu ho phai nop, con ho nao chua duoc tinh. */
+    private String moTaPhatSinh(KhoanThu kt) throws SQLException {
+        if (!kt.laBatBuoc()) {
+            return "Khoản tự nguyện: không phát sinh nghĩa vụ, "
+                 + "tiền chỉ ghi nhận khi hộ thực sự nộp";
+        }
+        String moTa = "Khoản này đã phát sinh nghĩa vụ cho "
+                    + service.demHoPhatSinh(kt.getId()) + " hộ";
+        int soChuaCo = service.layHoChuaCo(kt.getId()).size();
+        return soChuaCo == 0 ? moTa : moTa + "  ·  còn " + soChuaCo
+                + " hộ đang ở chưa có trong khoản này, bấm Bổ sung hộ mới để xem";
     }
 
     // ---------------------------- Thao tac -----------------------------
@@ -132,6 +146,11 @@ public class KhoanThuPanel extends JPanel {
             UiUtil.canhBao(this, "Hãy chọn một khoản thu trong bảng");
             return;
         }
+        if (KhoanThu.DA_DONG.equals(kt.getTrangThai())) {
+            UiUtil.canhBao(this, "Khoản thu này đã đóng.\n"
+                    + "Nhờ Trưởng ban mở lại khoản thu trước khi sửa.");
+            return;
+        }
 
         KhoanThuDialog hop = new KhoanThuDialog(
                 SwingUtilities.getWindowAncestor(this), kt);
@@ -149,9 +168,51 @@ public class KhoanThuPanel extends JPanel {
         });
     }
 
+    /** Them ho den sau vao khoan thu dang chon. Nguoi dung tu chon ho nao (BUG-28). */
+    private void boSungHo() {
+        KhoanThu kt = model.getAt(UiUtil.dongDangChon(bang));
+        if (kt == null) {
+            UiUtil.canhBao(this, "Hãy chọn một khoản thu trong bảng");
+            return;
+        }
+        if (!kt.laBatBuoc()) {
+            UiUtil.canhBao(this, "Khoản tự nguyện không có danh sách phải nộp,\n"
+                    + "hộ nào đang ở cũng đóng góp được.");
+            return;
+        }
+        if (KhoanThu.DA_DONG.equals(kt.getTrangThai())) {
+            UiUtil.canhBao(this, "Khoản thu này đã đóng.\n"
+                    + "Nhờ Trưởng ban mở lại khoản thu trước khi bổ sung hộ.");
+            return;
+        }
+        UiUtil.chayNen(this, () -> service.layHoChuaCo(kt.getId()), dsHo -> {
+            if (dsHo.isEmpty()) {
+                UiUtil.canhBao(this, "Không có hộ nào cần bổ sung: mọi hộ đang ở\n"
+                        + "và phải nộp khoản này đều đã có trong danh sách.");
+                return;
+            }
+            BoSungHoDialog hop = new BoSungHoDialog(
+                    SwingUtilities.getWindowAncestor(this), kt, dsHo);
+            hop.setVisible(true);
+            if (!hop.daLuu()) {
+                return;
+            }
+            UiUtil.chayNen(this,
+                    () -> service.boSungHo(kt.getId(), hop.getDsHoId()),
+                    ketQua -> {
+                        napDanhSach();
+                        UiUtil.thongBao(this, "Đã thêm " + ketQua.soHoPhatSinh()
+                                + " hộ vào khoản \"" + kt.getTenKhoanThu() + "\".\n"
+                                + "Phải thu thêm: "
+                                + CurrencyUtil.tien(ketQua.tongDuKien()));
+                    });
+        });
+    }
+
     /**
      * Dong khoan thu (khong nhan them tien) hoac mo lai. So lieu da thu va
-     * cong no van giu nguyen, chi chan ghi nhan nop moi.
+     * cong no van giu nguyen, chi chan ghi nhan nop moi. Ai cung dong duoc, chi
+     * Truong ban mo lai duoc (BUG-36).
      */
     private void doiTrangThai() {
         KhoanThu kt = model.getAt(UiUtil.dongDangChon(bang));
@@ -160,9 +221,14 @@ public class KhoanThuPanel extends JPanel {
             return;
         }
         boolean dangThu = KhoanThu.DANG_THU.equals(kt.getTrangThai());
+        if (!dangThu && !Session.laTruongBan()) {
+            UiUtil.canhBao(this, "Chỉ Trưởng ban mới được mở lại khoản thu đã đóng.");
+            return;
+        }
         String hoi = dangThu
                 ? "Đóng khoản thu \"" + kt.getTenKhoanThu() + "\" kỳ " + kt.getKyThu()
                   + "?\nSau khi đóng sẽ không ghi nhận thêm tiền cho khoản này."
+                  + (Session.laTruongBan() ? "" : "\nChỉ Trưởng ban mới mở lại được.")
                 : "Mở lại khoản thu \"" + kt.getTenKhoanThu() + "\" để tiếp tục thu?";
         if (!UiUtil.xacNhan(this, hoi)) {
             return;

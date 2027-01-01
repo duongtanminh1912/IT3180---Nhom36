@@ -57,10 +57,15 @@ public class CanHoDAO {
         }
     }
 
+    /**
+     * Sua thong tin can ho. Khong ghi trang_thai: cot do do ho khau quyet dinh,
+     * xem tinhLaiTrangThai. Ghi lai gia tri cu tu form se de len thay doi cua
+     * nguoi vua xep ho vao can nay.
+     */
     public void update(CanHo ch) throws SQLException {
         String sql = """
                 UPDATE can_ho
-                SET so_can_ho = ?, tang = ?, dien_tich = ?, loai = ?, trang_thai = ?
+                SET so_can_ho = ?, tang = ?, dien_tich = ?, loai = ?
                 WHERE id = ?
                 """;
         try (Connection c = DatabaseConnection.getConnection();
@@ -69,8 +74,7 @@ public class CanHoDAO {
             ps.setInt(2, ch.getTang());
             ps.setBigDecimal(3, ch.getDienTich());
             ps.setString(4, ch.getLoai());
-            ps.setString(5, ch.getTrangThai());
-            ps.setInt(6, ch.getId());
+            ps.setInt(5, ch.getId());
             ps.executeUpdate();
         }
     }
@@ -156,12 +160,13 @@ public class CanHoDAO {
         return ch;
     }
 
-    /** So can ho da ton tai chua. */
-    public boolean trungSoCanHo(String soCanHo) throws SQLException {
-        String sql = "SELECT 1 FROM can_ho WHERE so_can_ho = ?";
+    /** So can ho da ton tai chua. boQuaId = id can dang sua, 0 khi them moi. */
+    public boolean trungSoCanHo(String soCanHo, int boQuaId) throws SQLException {
+        String sql = "SELECT 1 FROM can_ho WHERE so_can_ho = ? AND id <> ?";
         try (Connection c = DatabaseConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, soCanHo);
+            ps.setInt(2, boQuaId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
             }

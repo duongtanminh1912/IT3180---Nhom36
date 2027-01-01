@@ -73,9 +73,11 @@ public class HoKhauPanel extends JPanel {
         JButton btnXoa     = UiUtil.nut("Xoá");
         JButton btnLamMoi  = UiUtil.nut("Làm mới");
         JButton btnCanHo   = UiUtil.nut("Thêm căn hộ");
+        JButton btnSuaCanHo = UiUtil.nut("Sửa căn hộ");
 
         btnThem.addActionListener(e -> themHo());
         btnCanHo.addActionListener(e -> themCanHo());
+        btnSuaCanHo.addActionListener(e -> suaCanHo());
         btnSua.addActionListener(e -> suaHo());
         btnXoa.addActionListener(e -> xoaHo());
         btnLamMoi.addActionListener(e -> {
@@ -97,6 +99,7 @@ public class HoKhauPanel extends JPanel {
         thanh.add(btnLamMoi);
         thanh.add(Box.createHorizontalStrut(16));
         thanh.add(btnCanHo);
+        thanh.add(btnSuaCanHo);
         return thanh;
     }
 
@@ -209,6 +212,28 @@ public class HoKhauPanel extends JPanel {
               + ". Giờ có thể thêm hộ vào căn hộ này."));
     }
 
+    /** Sua can ho. Chon san can cua ho dang chon trong bang, doi duoc sang can khac. */
+    private void suaCanHo() {
+        HoKhau ho = modelHo.getAt(UiUtil.dongDangChon(bangHo));
+        UiUtil.chayNen(this, hoKhauService::layDanhSachCanHo, dsCanHo -> {
+            if (dsCanHo.isEmpty()) {
+                UiUtil.canhBao(this, "Chưa có căn hộ nào để sửa");
+                return;
+            }
+            CanHoDialog hop = new CanHoDialog(
+                    SwingUtilities.getWindowAncestor(this),
+                    dsCanHo, ho == null ? 0 : ho.getCanHoId());
+            hop.setVisible(true);
+            if (!hop.daLuu()) {
+                return;
+            }
+            UiUtil.chayNen(this, () -> {
+                hoKhauService.capNhatCanHo(hop.getCanHo());
+                return null;
+            }, khongDung -> napDanhSach());
+        });
+    }
+
     private void themHo() {
         UiUtil.chayNen(this,
                 // Ho moi chua co ai nen chua chon duoc chu ho; gan sau khi them nguoi
@@ -246,6 +271,8 @@ public class HoKhauPanel extends JPanel {
             UiUtil.canhBao(this, "Hãy chọn một hộ trong bảng");
             return;
         }
+        // Form ghi thang vao ho, nen phai nho trang thai cu truoc khi mo
+        boolean dangO = HoKhau.DANG_O.equals(ho.getTrangThai());
 
         UiUtil.chayNen(this,
                 () -> new Object[]{hoKhauService.layDanhSachCanHo(),
@@ -267,6 +294,11 @@ public class HoKhauPanel extends JPanel {
                     if (!hop.daLuu()) {
                         return;
                     }
+                    if (dangO && HoKhau.DA_CHUYEN_DI.equals(ho.getTrangThai())
+                            && !xacNhanCaHoChuyenDi(ho, dsNhanKhau)) {
+                        napDanhSach();
+                        return;
+                    }
                     UiUtil.chayNen(this, () -> {
                         hoKhauService.capNhatHo(hop.getHoKhau());
                         return null;
@@ -276,6 +308,18 @@ public class HoKhauPanel extends JPanel {
                         napDanhSach();
                     });
                 });
+    }
+
+    /** Cho nguoi dung biet truoc nhung ai trong ho se bi doi trang thai theo. */
+    private boolean xacNhanCaHoChuyenDi(HoKhau ho, List<NhanKhau> dsNhanKhau) {
+        long soNguoi = dsNhanKhau.stream()
+                .filter(nk -> NhanKhau.THUONG_TRU.equals(nk.getTrangThai())
+                           || NhanKhau.TAM_VANG.equals(nk.getTrangThai()))
+                .count();
+        return soNguoi == 0 || UiUtil.xacNhan(this,
+                "Chuyển hộ " + ho.getSoCanHo() + " sang Đã chuyển đi?\n"
+              + soNguoi + " người đang ở trong hộ cũng được ghi biến động Chuyển đi, "
+              + "ngày hôm nay.");
     }
 
     private void xoaHo() {
