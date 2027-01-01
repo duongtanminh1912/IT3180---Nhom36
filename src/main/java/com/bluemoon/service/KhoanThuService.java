@@ -131,7 +131,7 @@ public class KhoanThuService {
         if (soPhieu > 0) {
             throw new IllegalArgumentException(
                     "Khoản thu đã có " + soPhieu
-                  + " phiếu thu, không thể sửa. "
+                  + " phiếu thu, không thể sửa (tính cả phiếu đã huỷ). "
                   + "Nếu cần điều chỉnh, hãy tạo khoản thu bổ sung ở kỳ sau.");
         }
 
@@ -207,7 +207,7 @@ public class KhoanThuService {
         if (soPhieu > 0) {
             throw new IllegalArgumentException(
                     "Khoản thu đã có " + soPhieu
-                  + " phiếu thu, không thể xoá");
+                  + " phiếu thu, không thể xoá (tính cả phiếu đã huỷ)");
         }
         khoanThuDAO.delete(khoanThuId);
     }

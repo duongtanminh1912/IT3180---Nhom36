@@ -91,6 +91,41 @@ public final class DatabaseConnection {
         return url;
     }
 
+    /**
+     * Rollback ma khong lam mat loi goc.
+     *
+     * Khi mat ket noi giua chung, chinh rollback() cung nem SQLException. Neu de
+     * no bay ra thi nguoi dung chi thay "connection closed" thay vi nguyen nhan
+     * that (BUG-20), nen loi phu duoc dinh kem vao loi goc.
+     */
+    public static void rollbackGiuLoi(Connection c, Throwable loiGoc) {
+        if (c == null) {
+            return;
+        }
+        try {
+            c.rollback();
+        } catch (SQLException ex) {
+            loiGoc.addSuppressed(ex);
+        }
+    }
+
+    /**
+     * Dong ket noi trong khoi finally, bo qua loi don dep.
+     *
+     * Den day transaction da commit hoac rollback xong; loi luc dong khong duoc
+     * che ket qua that.
+     */
+    public static void dongEm(Connection c) {
+        if (c == null) {
+            return;
+        }
+        try (c) {
+            c.setAutoCommit(true);
+        } catch (SQLException ignored) {
+            // Ket noi da hong, may chu tu huy phien va tra moi khoa
+        }
+    }
+
     /** Mot viec chay trong transaction, nhan ket noi dung chung. */
     @FunctionalInterface
     public interface ViecGiaoDich {

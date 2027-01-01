@@ -85,12 +85,16 @@ public class ThongKeService {
                     r.laTuNguyen() ? "" : CurrencyUtil.so(r.getConNo()),
                     tyLe == null ? "" : tyLe.toPlainString()
             });
-            tongPhaiThu = tongPhaiThu.add(r.getPhaiThu());
-            tongDaThu   = tongDaThu.add(r.getDaThu());
+            // Chi cong khoan bat buoc, cho khop voi cac o tong tren man hinh. Cong
+            // ca tien dong gop vao "da thu" se lam "con no" thap hon that (BUG-22).
+            if (!r.laTuNguyen()) {
+                tongPhaiThu = tongPhaiThu.add(r.getPhaiThu());
+                tongDaThu   = tongDaThu.add(r.getDaThu());
+            }
         }
 
         dong.add(new String[]{
-                "TỔNG CỘNG", "", kyThu, "", "",
+                "TỔNG CỘNG (khoản bắt buộc)", "", kyThu, "", "",
                 CurrencyUtil.so(tongPhaiThu),
                 CurrencyUtil.so(tongDaThu),
                 CurrencyUtil.so(tongPhaiThu.subtract(tongDaThu)),

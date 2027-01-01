@@ -102,6 +102,17 @@ public class KhoanThuDAO {
         }
     }
 
+    /** Loai khoan thu (BAT_BUOC / TU_NGUYEN), null neu khong ton tai. */
+    public String layLoai(Connection c, int khoanThuId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT loai FROM khoan_thu WHERE id = ?")) {
+            ps.setInt(1, khoanThuId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
     public void capNhatTrangThai(int khoanThuId, String trangThai) throws SQLException {
         try (Connection c = DatabaseConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(
@@ -148,15 +159,17 @@ public class KhoanThuDAO {
     }
 
     /**
-     * Dem so phieu thu con hieu luc cua mot khoan thu.
+     * Dem so phieu thu cua mot khoan thu, KE CA phieu da huy.
      *
      * Lon hon 0 nghia la khoan thu da phat sinh giao dich, khong duoc sua hay
-     * xoa nua - sua se lam sai lech so sach da thu.
+     * xoa nua - sua se lam sai lech so sach da thu. Phieu da huy van con trong
+     * bang va van tro toi phai_thu, nen bo qua chung se lam lenh xoa vap khoa
+     * ngoai (BUG-16).
      */
     public int demPhieuThu(int khoanThuId) throws SQLException {
         String sql = """
                 SELECT COUNT(*) FROM phieu_thu
-                WHERE khoan_thu_id = ? AND da_huy = 0
+                WHERE khoan_thu_id = ?
                 """;
         try (Connection c = DatabaseConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {

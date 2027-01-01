@@ -140,25 +140,33 @@ public class HoKhauDAO {
                 """;
         try (Connection c = DatabaseConnection.getConnection()) {
             c.setAutoCommit(false);
-            try (PreparedStatement ps =
-                         c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, h.getMaHoKhau());
-                ps.setInt(2, h.getCanHoId());
-                DaoUtil.setInt(ps, 3, h.getChuHoId());
-                DaoUtil.setNgay(ps, 4, h.getNgayLap());
-                ps.setString(5, h.getTrangThai());
-                ps.executeUpdate();
-                try (ResultSet rs = ps.getGeneratedKeys()) {
-                    if (rs.next()) {
-                        h.setId(rs.getInt(1));
+            try {
+                if (HoKhau.DANG_O.equals(h.getTrangThai())) {
+                    CanHoDAO.khoaVaKiemTraTrong(c, h.getCanHoId(), 0);
+                }
+                try (PreparedStatement ps =
+                             c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, h.getMaHoKhau());
+                    ps.setInt(2, h.getCanHoId());
+                    DaoUtil.setInt(ps, 3, h.getChuHoId());
+                    DaoUtil.setNgay(ps, 4, h.getNgayLap());
+                    ps.setString(5, h.getTrangThai());
+                    ps.executeUpdate();
+                    try (ResultSet rs = ps.getGeneratedKeys()) {
+                        if (rs.next()) {
+                            h.setId(rs.getInt(1));
+                        }
                     }
                 }
+                CanHoDAO.tinhLaiTrangThai(c, h.getCanHoId());
+                c.commit();
+                return h.getId();
+            } catch (SQLException | RuntimeException ex) {
+                c.rollback();
+                throw ex;
+            } finally {
+                c.setAutoCommit(true);
             }
-            // Can ho da co nguoi o
-            CanHoDAO.capNhatTrangThai(c, h.getCanHoId(), "DANG_O");
-            c.commit();
-            c.setAutoCommit(true);
-            return h.getId();
         }
     }
 
@@ -184,6 +192,9 @@ public class HoKhauDAO {
                         }
                     }
                 }
+                if (HoKhau.DANG_O.equals(h.getTrangThai())) {
+                    CanHoDAO.khoaVaKiemTraTrong(c, h.getCanHoId(), h.getId());
+                }
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
                     ps.setString(1, h.getMaHoKhau());
                     ps.setInt(2, h.getCanHoId());
@@ -194,10 +205,9 @@ public class HoKhauDAO {
                     ps.executeUpdate();
                 }
                 if (canHoCu != null && canHoCu != h.getCanHoId()) {
-                    CanHoDAO.capNhatTrangThai(c, canHoCu, "TRONG");
+                    CanHoDAO.tinhLaiTrangThai(c, canHoCu);
                 }
-                CanHoDAO.capNhatTrangThai(c, h.getCanHoId(),
-                        HoKhau.DANG_O.equals(h.getTrangThai()) ? "DANG_O" : "TRONG");
+                CanHoDAO.tinhLaiTrangThai(c, h.getCanHoId());
                 c.commit();
             } catch (SQLException | RuntimeException ex) {
                 c.rollback();
@@ -232,7 +242,7 @@ public class HoKhauDAO {
                     ps.executeUpdate();
                 }
                 if (canHoId != null) {
-                    CanHoDAO.capNhatTrangThai(c, canHoId, "TRONG");
+                    CanHoDAO.tinhLaiTrangThai(c, canHoId);
                 }
                 c.commit();
             } catch (SQLException | RuntimeException ex) {
@@ -240,6 +250,17 @@ public class HoKhauDAO {
                 throw ex;
             } finally {
                 c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /** Ho ma nguoi nay dang lam chu, null neu khong lam chu ho nao. */
+    public HoKhau findByChuHo(int nhanKhauId) throws SQLException {
+        try (Connection c = DatabaseConnection.getConnection();
+             PreparedStatement ps = c.prepareStatement(CHON + " WHERE hk.chu_ho_id = ?")) {
+            ps.setInt(1, nhanKhauId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? map(rs) : null;
             }
         }
     }

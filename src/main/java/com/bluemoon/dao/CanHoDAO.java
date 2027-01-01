@@ -75,14 +75,61 @@ public class CanHoDAO {
         }
     }
 
-    /** Doi trang thai can ho khi ho khau chuyen den hoac chuyen di. */
-    static void capNhatTrangThai(Connection c, int canHoId, String trangThai)
-            throws SQLException {
-        String sql = "UPDATE can_ho SET trang_thai = ? WHERE id = ?";
+    /**
+     * Tinh lai trang thai can ho theo ho THUC SU dang o do. Goi sau khi da ghi
+     * ho_khau, trong cung transaction. Dat cung "TRONG" nhu truoc day se sai khi
+     * can con ho khac dang o (BUG-19).
+     */
+    static void tinhLaiTrangThai(Connection c, int canHoId) throws SQLException {
+        String sql = """
+                UPDATE can_ho
+                SET trang_thai = IF(EXISTS(SELECT 1 FROM ho_khau
+                                            WHERE can_ho_id = ?
+                                              AND trang_thai = 'DANG_O'),
+                                    'DANG_O', 'TRONG')
+                WHERE id = ?
+                """;
         try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, trangThai);
+            ps.setInt(1, canHoId);
             ps.setInt(2, canHoId);
             ps.executeUpdate();
+        }
+    }
+
+    /**
+     * Khoa dong can ho roi kiem tra chua co ho nao khac dang o (BUG-19).
+     *
+     * Khoa truoc, kiem tra sau: hai nguoi cung xep ho vao mot can thi nguoi thu
+     * hai phai doi va thay ho vua duoc them.
+     *
+     * @param boQuaHoId ho dang sua, 0 khi them moi
+     */
+    static void khoaVaKiemTraTrong(Connection c, int canHoId, int boQuaHoId)
+            throws SQLException {
+        String soCanHo;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT so_can_ho FROM can_ho WHERE id = ? FOR UPDATE")) {
+            ps.setInt(1, canHoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException("Căn hộ không tồn tại");
+                }
+                soCanHo = rs.getString(1);
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT ma_ho_khau FROM ho_khau
+                WHERE can_ho_id = ? AND trang_thai = 'DANG_O' AND id <> ?
+                """)) {
+            ps.setInt(1, canHoId);
+            ps.setInt(2, boQuaHoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new IllegalArgumentException(
+                            "Căn hộ " + soCanHo + " đang có hộ " + rs.getString(1)
+                          + " ở, hãy chọn căn hộ trống");
+                }
+            }
         }
     }
 

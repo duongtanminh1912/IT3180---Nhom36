@@ -211,8 +211,9 @@ public class HoKhauPanel extends JPanel {
 
     private void themHo() {
         UiUtil.chayNen(this,
+                // Ho moi chua co ai nen chua chon duoc chu ho; gan sau khi them nguoi
                 () -> new Object[]{hoKhauService.layCanHoTrong(),
-                                   hoKhauService.layDanhSachNhanKhau()},
+                                   new ArrayList<NhanKhau>()},
                 duLieu -> {
                     @SuppressWarnings("unchecked")
                     List<CanHo> dsCanHo = (List<CanHo>) duLieu[0];
@@ -250,8 +251,12 @@ public class HoKhauPanel extends JPanel {
                 () -> new Object[]{hoKhauService.layDanhSachCanHo(),
                                    hoKhauService.layNhanKhauCuaHo(ho.getId())},
                 duLieu -> {
+                    // Chi cho chon can trong va can ho dang o
                     @SuppressWarnings("unchecked")
-                    List<CanHo> dsCanHo = (List<CanHo>) duLieu[0];
+                    List<CanHo> dsCanHo = ((List<CanHo>) duLieu[0]).stream()
+                            .filter(ch -> ch.getId() == ho.getCanHoId()
+                                       || "TRONG".equals(ch.getTrangThai()))
+                            .toList();
                     @SuppressWarnings("unchecked")
                     List<NhanKhau> dsNhanKhau = (List<NhanKhau>) duLieu[1];
 
@@ -265,7 +270,11 @@ public class HoKhauPanel extends JPanel {
                     UiUtil.chayNen(this, () -> {
                         hoKhauService.capNhatHo(hop.getHoKhau());
                         return null;
-                    }, khongDung -> napDanhSach());
+                    }, khongDung -> napDanhSach(), ex -> {
+                        // Form da ghi vao doi tuong cua bang, nap lai cho dung CSDL
+                        UiUtil.hienLoi(this, ex);
+                        napDanhSach();
+                    });
                 });
     }
 

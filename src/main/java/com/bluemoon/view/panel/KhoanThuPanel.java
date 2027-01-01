@@ -142,7 +142,11 @@ public class KhoanThuPanel extends JPanel {
         UiUtil.chayNen(this, () -> {
             service.capNhat(hop.getKhoanThu());
             return null;
-        }, khongDung -> napDanhSach());
+        }, khongDung -> napDanhSach(), ex -> {
+            // Form da ghi vao doi tuong cua bang, nap lai cho dung CSDL
+            UiUtil.hienLoi(this, ex);
+            napDanhSach();
+        });
     }
 
     /**

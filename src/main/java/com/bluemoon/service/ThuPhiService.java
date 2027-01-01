@@ -1,9 +1,11 @@
 package com.bluemoon.service;
 
 import com.bluemoon.config.DatabaseConnection;
+import com.bluemoon.dao.HoKhauDAO;
 import com.bluemoon.dao.KhoanThuDAO;
 import com.bluemoon.dao.PhaiThuDAO;
 import com.bluemoon.dao.PhieuThuDAO;
+import com.bluemoon.model.HoKhau;
 import com.bluemoon.model.KhoanThu;
 import com.bluemoon.model.PhaiThu;
 import com.bluemoon.model.PhieuThu;
@@ -28,6 +30,7 @@ public class ThuPhiService {
     private final PhaiThuDAO  phaiThuDAO  = new PhaiThuDAO();
     private final PhieuThuDAO phieuThuDAO = new PhieuThuDAO();
     private final KhoanThuDAO khoanThuDAO = new KhoanThuDAO();
+    private final HoKhauDAO   hoKhauDAO   = new HoKhauDAO();
 
     /**
      * Ghi nhan mot lan nop cho khoan BAT BUOC.
@@ -90,16 +93,11 @@ public class ThuPhiService {
             return p.getMaPhieu();
 
         } catch (SQLException | RuntimeException ex) {
-            if (c != null) {
-                c.rollback();
-            }
+            DatabaseConnection.rollbackGiuLoi(c, ex);
             throw ex;
         } finally {
-            if (c != null) {
-                phieuThuDAO.moKhoaSinhMa(c);
-                c.setAutoCommit(true);
-                c.close();
-            }
+            traKhoaSinhMa(c);
+            DatabaseConnection.dongEm(c);
         }
     }
 
@@ -121,6 +119,7 @@ public class ThuPhiService {
             c.setAutoCommit(false);
             phieuThuDAO.khoaSinhMa(c);
             kiemTraDangThu(c, khoanThuId);
+            kiemTraNhanDongGop(c, khoanThuId, hoKhauId);
 
             PhieuThu p = new PhieuThu();
             p.setMaPhieu(phieuThuDAO.sinhMaPhieu(c, ngayNop));
@@ -138,16 +137,11 @@ public class ThuPhiService {
             return p.getMaPhieu();
 
         } catch (SQLException | RuntimeException ex) {
-            if (c != null) {
-                c.rollback();
-            }
+            DatabaseConnection.rollbackGiuLoi(c, ex);
             throw ex;
         } finally {
-            if (c != null) {
-                phieuThuDAO.moKhoaSinhMa(c);
-                c.setAutoCommit(true);
-                c.close();
-            }
+            traKhoaSinhMa(c);
+            DatabaseConnection.dongEm(c);
         }
     }
 
@@ -177,6 +171,13 @@ public class ThuPhiService {
             if (p.isDaHuy()) {
                 throw new IllegalArgumentException("Phiếu thu này đã bị huỷ");
             }
+            // Khoan da dong la da chot so: huy phieu se lam so da thu thay doi
+            // sau khi chot, nen phai mo lai truoc (BUG-18).
+            if (KhoanThu.DA_DONG.equals(khoanThuDAO.layTrangThai(c, p.getKhoanThuId()))) {
+                throw new IllegalArgumentException(
+                        "Khoản thu này đã đóng, không huỷ phiếu được. "
+                      + "Mở lại khoản thu ở tab Khoản thu rồi huỷ.");
+            }
 
             phieuThuDAO.danhDauHuy(c, phieuThuId, lyDo.trim(),
                     Session.getIdNguoiDung());
@@ -197,15 +198,41 @@ public class ThuPhiService {
             c.commit();
 
         } catch (SQLException | RuntimeException ex) {
-            if (c != null) {
-                c.rollback();
-            }
+            DatabaseConnection.rollbackGiuLoi(c, ex);
             throw ex;
         } finally {
-            if (c != null) {
-                c.setAutoCommit(true);
-                c.close();
-            }
+            DatabaseConnection.dongEm(c);
+        }
+    }
+
+    /**
+     * Dong gop chi danh cho khoan TU NGUYEN va ho dang o.
+     *
+     * Ghi dong gop vao khoan bat buoc se co phieu thu ma phai_thu khong tang,
+     * lam hai cach tinh "da thu" trong thong ke lech nhau (BUG-17).
+     */
+    private void kiemTraNhanDongGop(Connection c, int khoanThuId, int hoKhauId)
+            throws SQLException {
+        if (!KhoanThu.TU_NGUYEN.equals(khoanThuDAO.layLoai(c, khoanThuId))) {
+            throw new IllegalArgumentException(
+                    "Đây là khoản bắt buộc, hãy dùng Ghi nhận nộp tiền");
+        }
+        HoKhau ho = hoKhauDAO.findById(hoKhauId);
+        if (ho == null || !HoKhau.DANG_O.equals(ho.getTrangThai())) {
+            throw new IllegalArgumentException(
+                    "Hộ gia đình không tồn tại hoặc đã chuyển đi");
+        }
+    }
+
+    /** Tra khoa sinh ma; ket noi hong thi MySQL tu tra khoa khi dong phien. */
+    private void traKhoaSinhMa(Connection c) {
+        if (c == null) {
+            return;
+        }
+        try {
+            phieuThuDAO.moKhoaSinhMa(c);
+        } catch (SQLException ignored) {
+            // Khong de loi don dep che loi goc (BUG-20)
         }
     }
 

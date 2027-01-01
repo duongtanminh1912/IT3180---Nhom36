@@ -109,6 +109,15 @@ public class HoKhauService {
         if (nhanKhauDAO.trungCccd(nk.getCccd(), nk.getId())) {
             throw new IllegalArgumentException("Số CCCD đã tồn tại");
         }
+        HoKhau hoLamChu = hoKhauDAO.findByChuHo(nk.getId());
+        if (hoLamChu != null
+                && !Integer.valueOf(hoLamChu.getId()).equals(nk.getHoKhauId())) {
+            throw new IllegalArgumentException(
+                    "Người này đang là chủ hộ. Hãy đổi chủ hộ trước khi chuyển sang hộ khác.");
+        }
+        if (daRoiDi(nk.getTrangThai())) {
+            chanChuHoRoiDi(hoLamChu);
+        }
         nhanKhauDAO.update(nk);
     }
 
@@ -139,6 +148,22 @@ public class HoKhauService {
                     "Ngày biến động không được ở tương lai");
         }
 
+        NhanKhau nk = nhanKhauDAO.findById(bd.getNhanKhauId());
+        if (nk == null) {
+            throw new IllegalArgumentException("Không tìm thấy nhân khẩu");
+        }
+        if (NhanKhau.DA_MAT.equals(nk.getTrangThai())) {
+            throw new IllegalArgumentException(
+                    "Người này đã mất, không ghi nhận thêm biến động được. "
+                  + "Nếu ghi nhầm, hãy sửa trạng thái ở danh sách nhân khẩu.");
+        }
+        // Ho cu lay tu CSDL, khong tin gia tri man hinh gui xuong (BUG-21)
+        bd.setHoKhauCuId(nk.getHoKhauId());
+        if (BienDongNhanKhau.CHUYEN_DI.equals(bd.getLoaiBienDong())
+                || BienDongNhanKhau.TU.equals(bd.getLoaiBienDong())) {
+            chanChuHoRoiDi(hoKhauDAO.findByChuHo(nk.getId()));
+        }
+
         // Tach ho va chuyen den phai chuyen nguoi sang ho moi. Truoc day chi
         // ghi lai bien dong ma nhan_khau.ho_khau_id khong doi (BUG-11), va
         // ho_khau_moi_id tro toi ho khong ton tai van duoc luu (BUG-12).
@@ -153,10 +178,6 @@ public class HoKhauService {
             if (hoMoi == null || !HoKhau.DANG_O.equals(hoMoi.getTrangThai())) {
                 throw new IllegalArgumentException(
                         "Hộ mới không tồn tại hoặc đã chuyển đi");
-            }
-            NhanKhau nk = nhanKhauDAO.findById(bd.getNhanKhauId());
-            if (nk == null) {
-                throw new IllegalArgumentException("Không tìm thấy nhân khẩu");
             }
             // Chuyen den lai dung ho cu (vi du di hoc ve) la hop le; tach ho thi
             // ho moi phai khac ho dang o.
@@ -315,12 +336,48 @@ public class HoKhauService {
         }
     }
 
-    /** Mot nguoi chi lam chu mot ho (BUG-10). */
+    /**
+     * Mot nguoi chi lam chu mot ho (BUG-10), phai thuoc chinh ho do va, khi ho
+     * con dang o, chua chuyen di hoac mat (BUG-21).
+     */
     private void kiemTraChuHo(HoKhau h) throws SQLException {
-        if (h.getChuHoId() != null
-                && hoKhauDAO.laChuHoNoiKhac(h.getChuHoId(), h.getId())) {
+        if (h.getChuHoId() == null) {
+            return;
+        }
+        if (hoKhauDAO.laChuHoNoiKhac(h.getChuHoId(), h.getId())) {
             throw new IllegalArgumentException(
                     "Người này đang là chủ hộ của một hộ khác");
+        }
+        NhanKhau chuHo = nhanKhauDAO.findById(h.getChuHoId());
+        if (chuHo == null) {
+            throw new IllegalArgumentException("Không tìm thấy nhân khẩu làm chủ hộ");
+        }
+        if (!Integer.valueOf(h.getId()).equals(chuHo.getHoKhauId())) {
+            throw new IllegalArgumentException(
+                    "Chủ hộ phải là người trong hộ. "
+                  + "Hãy thêm hộ trước, đưa người đó vào hộ rồi mới chọn làm chủ hộ.");
+        }
+        if (HoKhau.DANG_O.equals(h.getTrangThai()) && daRoiDi(chuHo.getTrangThai())) {
+            throw new IllegalArgumentException(
+                    "Chủ hộ đã chuyển đi hoặc đã mất, hãy chọn người khác trong hộ");
+        }
+    }
+
+    private static boolean daRoiDi(String trangThaiNhanKhau) {
+        return NhanKhau.DA_CHUYEN_DI.equals(trangThaiNhanKhau)
+            || NhanKhau.DA_MAT.equals(trangThaiNhanKhau);
+    }
+
+    /**
+     * Ho dang o thi phai doi chu ho truoc khi ghi chu ho chuyen di hoac mat. Ca
+     * ho don di thi doi trang thai ho truoc, van giu duoc ten chu ho de doi chieu.
+     */
+    private static void chanChuHoRoiDi(HoKhau hoLamChu) {
+        if (hoLamChu != null && HoKhau.DANG_O.equals(hoLamChu.getTrangThai())) {
+            throw new IllegalArgumentException(
+                    "Người này đang là chủ hộ của căn " + hoLamChu.getSoCanHo()
+                  + ". Hãy đổi chủ hộ trước, hoặc đổi trạng thái hộ thành Đã chuyển đi "
+                  + "nếu cả hộ dọn đi.");
         }
     }
 
