@@ -131,13 +131,13 @@ public class ThuPhiPanel extends JPanel {
 
     /** Nap lai danh sach ho vao o chon. Goi khi mo tab va khi bam Lam moi. */
     public void napDanhSachHo() {
-        UiUtil.chayNen(this, hoKhauService::layHoDangO, ds -> {
+        UiUtil.chayNen(this, hoKhauService::layHoDeThuPhi, ds -> {
             cbHo.removeAllItems();
             for (HoKhau h : ds) {
                 cbHo.addItem(h);
             }
             if (ds.isEmpty()) {
-                lblThongTinHo.setText("Chưa có hộ gia đình nào đang ở");
+                lblThongTinHo.setText("Chưa có hộ gia đình nào để thu phí");
             }
         });
     }
@@ -157,7 +157,8 @@ public class ThuPhiPanel extends JPanel {
         lblThongTinHo.setText(ho.getSoCanHo() + " — "
                 + (ho.getTenChuHo() == null ? "chưa có chủ hộ" : ho.getTenChuHo())
                 + "   ·   mã hộ " + ho.getMaHoKhau()
-                + "   ·   " + ho.getDienTich() + " m²");
+                + "   ·   " + ho.getDienTich() + " m²"
+                + (ho.daChuyenDi() ? "   ·   ĐÃ CHUYỂN ĐI" : ""));
 
         napCongNo();
         napLichSu();
@@ -230,6 +231,10 @@ public class ThuPhiPanel extends JPanel {
             return;
         }
         HoKhau ho = hoDangChon;
+        if (ho.daChuyenDi()) {
+            UiUtil.canhBao(this, "Hộ này đã chuyển đi, chỉ thu nốt các khoản còn nợ.");
+            return;
+        }
 
         UiUtil.chayNen(this, khoanThuService::layDanhSach, dsTatCa -> {
             List<KhoanThu> dsTuNguyen = new ArrayList<>();

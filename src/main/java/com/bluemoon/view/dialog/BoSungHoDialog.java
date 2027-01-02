@@ -14,7 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Hop thoai chon nhung ho dang o ma chua co trong mot khoan thu (BUG-28).
+ * Hop thoai chon nhung ho dang o ma chua co trong mot khoan thu (BUG-28), hoac
+ * da co nhung so xe da doi nen phai tinh lai (BUG-44).
  *
  * Khong them tu dong: ho moi den co phai tra khoan nay hay khong la quyet dinh
  * cua nguoi thu, phan mem chi danh dau san nhung ho co ve bi sot.
@@ -22,7 +23,7 @@ import java.util.List;
 public class BoSungHoDialog extends JDialog {
 
     private static final String[] TEN_COT =
-            {"Chọn", "Căn hộ", "Chủ hộ", "Ngày lập hộ", "Số tiền phải nộp"};
+            {"Chọn", "Căn hộ", "Chủ hộ", "Ngày lập hộ", "Đang ghi", "Phải nộp"};
 
     private final List<HoChuaCo> dsHo;
     private final boolean[] chon;
@@ -30,7 +31,7 @@ public class BoSungHoDialog extends JDialog {
     private boolean daLuu = false;
 
     public BoSungHoDialog(Window cha, KhoanThu kt, List<HoChuaCo> dsHo) {
-        super(cha, "Bổ sung hộ vào khoản thu", ModalityType.APPLICATION_MODAL);
+        super(cha, "Bổ sung, tính lại hộ trong khoản thu", ModalityType.APPLICATION_MODAL);
 
         this.dsHo = dsHo;
         this.chon = new boolean[dsHo.size()];
@@ -40,21 +41,21 @@ public class BoSungHoDialog extends JDialog {
 
         JTable bang = new JTable(new BangChonHo());
         UiUtil.trangTriBang(bang);
-        UiUtil.canPhai(bang, 4);
-        UiUtil.datDoRong(bang, 50, 70, 190, 100, 130);
+        UiUtil.canPhai(bang, 4, 5);
+        UiUtil.datDoRong(bang, 50, 70, 180, 100, 110, 110);
         JScrollPane cuon = new JScrollPane(bang);
-        cuon.setPreferredSize(new Dimension(580, 220));
+        cuon.setPreferredSize(new Dimension(640, 220));
 
         Form form = new Form();
         form.themCaDong(UiUtil.nhanDam(kt.getTenKhoanThu() + ", kỳ " + kt.getKyThu()));
-        form.themCaDong(UiUtil.nhan("Các hộ đang ở nhưng chưa có trong khoản thu này:"));
+        form.themCaDong(UiUtil.nhan("Các hộ chưa có trong khoản thu này, hoặc đã đổi số xe:"));
         form.themCaDong(cuon);
         form.themGoiY("Hộ lập trước khi hết hạn nộp ("
                 + CurrencyUtil.ngay(kt.getHanNop()) + ") được đánh dấu sẵn. "
                 + "Hộ lập sau đó thường không phải trả khoản này.");
         form.themCaDong(lblTong);
 
-        JButton btnThem = UiUtil.nutChinh("Thêm vào khoản thu");
+        JButton btnThem = UiUtil.nutChinh("Cập nhật khoản thu");
         JButton btnHuy = UiUtil.nut("Huỷ");
         btnThem.addActionListener(e -> luu());
         btnHuy.addActionListener(e -> dispose());
@@ -75,10 +76,10 @@ public class BoSungHoDialog extends JDialog {
         for (int i = 0; i < chon.length; i++) {
             if (chon[i]) {
                 soHo++;
-                tong = tong.add(dsHo.get(i).soTien());
+                tong = tong.add(dsHo.get(i).chenhLech());
             }
         }
-        lblTong.setText("Đã chọn " + soHo + " hộ, tổng " + CurrencyUtil.tien(tong));
+        lblTong.setText("Đã chọn " + soHo + " hộ, phải thu thay đổi " + CurrencyUtil.tien(tong));
     }
 
     private void luu() {
@@ -142,6 +143,8 @@ public class BoSungHoDialog extends JDialog {
                 case 2  -> h.ho().getTenChuHo() == null
                            ? "(chưa có chủ hộ)" : h.ho().getTenChuHo();
                 case 3  -> CurrencyUtil.ngay(h.ho().getNgayLap());
+                case 4  -> h.daCo() == null ? "chưa có"
+                           : CurrencyUtil.tien(h.daCo().getSoTienPhaiNop());
                 default -> CurrencyUtil.tien(h.soTien());
             };
         }

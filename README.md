@@ -22,7 +22,9 @@ mysql -u root -p < database/02_du_lieu_mau.sql
 > Nếu bạn đã có dữ liệu thật trong CSDL tên `bluemoon`, hãy sao lưu trước.
 >
 > Muốn giữ dữ liệu của CSDL tạo từ bản cũ thì đừng chạy lại `01_schema.sql`. Hãy
-> sao lưu rồi chạy `database/nang_cap/01_rang_buoc_va_khoa_ngoai.sql` một lần.
+> sao lưu rồi chạy lần lượt, mỗi file một lần:
+> `database/nang_cap/01_rang_buoc_va_khoa_ngoai.sql` (bỏ qua nếu đã chạy trước đây),
+> rồi `database/nang_cap/02_chu_ho_cu.sql`.
 
 File `02_du_lieu_mau.sql` tạo sẵn 9 hộ gia đình, 15 nhân khẩu, 4 khoản thu,
 19 phiếu thu, 7 phương tiện, 16 hóa đơn điện nước, 2 đăng ký tạm trú và 1 đăng ký
@@ -83,7 +85,7 @@ bluemoon/
     ├── main/resources/
     │   └── db.properties         thông số kết nối
     └── test/java/com/bluemoon/
-        ├── KiemThuNghiepVu.java  131 ca kiểm thử logic, chạy không cần CSDL
+        ├── KiemThuNghiepVu.java  134 ca kiểm thử logic, chạy không cần CSDL
         ├── KiemThuTichHop.java   kiểm thử tích hợp với MySQL thật
         └── AnhManHinh.java       công cụ chụp ảnh màn hình để làm báo cáo
 ```
@@ -130,7 +132,7 @@ javac -encoding UTF-8 -d target/classes $(find src -name "*.java")
 java -cp target/classes com.bluemoon.KiemThuNghiepVu
 ```
 
-Kết quả mong đợi: `=== KET QUA: 131 dat, 0 truot ===`
+Kết quả mong đợi: `=== KET QUA: 134 dat, 0 truot ===`
 
 Kiểm thử tích hợp cần MySQL đang chạy. Xem hướng dẫn ở đầu
 `src/test/java/com/bluemoon/KiemThuTichHop.java` và `docs/test/TEST_REPORT.md`.
@@ -195,7 +197,7 @@ thêm một bản ghi. Đây là lý do v2.0 (phí gửi xe, điện nước) đ
 
 - [ ] Đổi mật khẩu `admin` và `ketoan` khỏi giá trị mặc định (xem mục 7)
 - [ ] Xoá mật khẩu MySQL thật khỏi `db.properties`, để chuỗi rỗng
-- [ ] Chạy `KiemThuNghiepVu`, đủ 131 ca đạt; chạy `KiemThuTichHop` với MySQL
+- [ ] Chạy `KiemThuNghiepVu`, đủ 134 ca đạt; chạy `KiemThuTichHop` với MySQL
 - [ ] Thử thu tiền hai lần cho một khoản, kiểm tra trạng thái chuyển đúng
 - [ ] Thử mở màn hình thống kê ở một kỳ chưa có dữ liệu, không được văng lỗi
 - [ ] Thử tìm kiếm sau khi đã sắp xếp bảng, kiểm tra chọn đúng dòng

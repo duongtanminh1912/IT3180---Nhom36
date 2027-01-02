@@ -65,6 +65,27 @@ public class TamTruTamVangDAO {
         }
     }
 
+    /**
+     * Ket thuc tam tru tai mot ho khi ca ho chuyen di (BUG-45): dot dang o thi
+     * het han vao ngay do, dot chua bat dau thi bo.
+     */
+    public void ketThucTamTruTheoHo(Connection c, int hoKhauId, LocalDate ngay)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM tam_tru WHERE ho_khau_id = ? AND tu_ngay > ?")) {
+            ps.setInt(1, hoKhauId);
+            DaoUtil.setNgay(ps, 2, ngay);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE tam_tru SET den_ngay = ? WHERE ho_khau_id = ? AND den_ngay > ?")) {
+            DaoUtil.setNgay(ps, 1, ngay);
+            ps.setInt(2, hoKhauId);
+            DaoUtil.setNgay(ps, 3, ngay);
+            ps.executeUpdate();
+        }
+    }
+
     public void deleteTamTru(int id) throws SQLException {
         xoa("DELETE FROM tam_tru WHERE id = ?", id);
     }
@@ -135,13 +156,44 @@ public class TamTruTamVangDAO {
         }
     }
 
-    /** Nguoi nay con dot tam vang nao chua het han khong (ngay cuoi van tinh). */
+    /**
+     * Ket thuc tam vang cua mot nguoi da ve hoac da roi di han (BUG-46). Dot dang
+     * dien ra thi het han tu hom qua, vi ngay cuoi van tinh la con vang; dot moi
+     * bat dau hom nay thi bo.
+     *
+     * @param caChuaBatDau bo ca nhung dot chua bat dau, dung khi nguoi do roi di
+     */
+    public void ketThucTamVang(Connection c, int nhanKhauId, LocalDate homNay,
+                               boolean caChuaBatDau) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM tam_vang WHERE nhan_khau_id = ? AND den_ngay >= ? AND "
+              + (caChuaBatDau ? "tu_ngay >= ?" : "tu_ngay = ?"))) {
+            ps.setInt(1, nhanKhauId);
+            DaoUtil.setNgay(ps, 2, homNay);
+            DaoUtil.setNgay(ps, 3, homNay);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE tam_vang SET den_ngay = ?
+                WHERE nhan_khau_id = ? AND tu_ngay < ? AND den_ngay >= ?
+                """)) {
+            DaoUtil.setNgay(ps, 1, homNay.minusDays(1));
+            ps.setInt(2, nhanKhauId);
+            DaoUtil.setNgay(ps, 3, homNay);
+            DaoUtil.setNgay(ps, 4, homNay);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Hom nay nguoi nay co dang trong mot dot tam vang khong (ngay cuoi van tinh). */
     public boolean conTamVangHieuLuc(Connection c, int nhanKhauId, LocalDate homNay)
             throws SQLException {
-        String sql = "SELECT 1 FROM tam_vang WHERE nhan_khau_id = ? AND den_ngay >= ? LIMIT 1";
+        String sql = "SELECT 1 FROM tam_vang WHERE nhan_khau_id = ? "
+                   + "AND tu_ngay <= ? AND den_ngay >= ? LIMIT 1";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, nhanKhauId);
             DaoUtil.setNgay(ps, 2, homNay);
+            DaoUtil.setNgay(ps, 3, homNay);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
             }

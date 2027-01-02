@@ -20,6 +20,7 @@ public class HoKhauService {
     private final BienDongDAO bienDongDAO = new BienDongDAO();
     private final CanHoDAO    canHoDAO    = new CanHoDAO();
     private final TamTruTamVangDAO tamDAO = new TamTruTamVangDAO();
+    private final PhuongTienDAO phuongTienDAO = new PhuongTienDAO();
 
     // ----------------------------- HO KHAU -----------------------------
 
@@ -29,6 +30,11 @@ public class HoKhauService {
 
     public List<HoKhau> layHoDangO() throws SQLException {
         return hoKhauDAO.findDangO();
+    }
+
+    /** Ho dang o, kem ho da chuyen di nhung con no hoac con phieu huy duoc. */
+    public List<HoKhau> layHoDeThuPhi() throws SQLException {
+        return hoKhauDAO.findDeThuPhi();
     }
 
     public HoKhau layHo(int id) throws SQLException {
@@ -54,7 +60,8 @@ public class HoKhauService {
 
     /**
      * Sua ho. Doi trang thai sang Da chuyen di thi moi nguoi con thuoc ho cung
-     * chuyen di theo, moi nguoi co mot dong bien dong (BUG-32). Khong lam vay thi
+     * chuyen di theo, moi nguoi co mot dong bien dong (BUG-32); xe cua ho ngung
+     * gui va khach tam tru het han tu hom nay (BUG-45). Khong lam vay thi
      * danh sach nhan khau van dem ho la thuong tru.
      */
     public void capNhatHo(HoKhau h) throws SQLException {
@@ -65,16 +72,22 @@ public class HoKhauService {
                     "Mã hộ khẩu đã tồn tại");
         }
         DatabaseConnection.giaoDich(c -> {
-            String trangThaiCu = hoKhauDAO.update(c, h);
-            if (!HoKhau.DANG_O.equals(trangThaiCu)
-                    || !HoKhau.DA_CHUYEN_DI.equals(h.getTrangThai())) {
+            HoKhauDAO.TruocKhiSua cu = hoKhauDAO.update(c, h);
+            if (!Objects.equals(cu.chuHoId(), h.getChuHoId())) {
+                nhanKhauDAO.doiChuHo(c, cu.chuHoId(), h.getChuHoId());
+            }
+            if (!HoKhau.DANG_O.equals(cu.trangThai()) || !h.daChuyenDi()) {
                 return;
             }
+            LocalDate homNay = LocalDate.now();
+            phuongTienDAO.ngungTheoHo(c, h.getId(), homNay);
+            tamDAO.ketThucTamTruTheoHo(c, h.getId(), homNay);
             for (int nhanKhauId : nhanKhauDAO.findIdConO(c, h.getId())) {
                 bienDongDAO.insert(c, taoBienDong(nhanKhauId,
                         BienDongNhanKhau.CHUYEN_DI, h.getId(), null,
                         "Cả hộ chuyển đi"));
                 nhanKhauDAO.capNhatTrangThai(c, nhanKhauId, NhanKhau.DA_CHUYEN_DI);
+                tamDAO.ketThucTamVang(c, nhanKhauId, homNay, true);
             }
         });
     }
@@ -117,17 +130,34 @@ public class HoKhauService {
     // som nhat trang thai cu co the bi nhin thay.
 
     public List<NhanKhau> layDanhSachNhanKhau() throws SQLException {
-        nhanKhauDAO.traVeThuongTruKhiHetHan(LocalDate.now());
+        nhanKhauDAO.dongBoTamVang(LocalDate.now());
         return nhanKhauDAO.findAll();
     }
 
     public List<NhanKhau> layNhanKhauCuaHo(int hoKhauId) throws SQLException {
-        nhanKhauDAO.traVeThuongTruKhiHetHan(LocalDate.now());
+        nhanKhauDAO.dongBoTamVang(LocalDate.now());
         return nhanKhauDAO.findByHoKhau(hoKhauId);
     }
 
+    /**
+     * Nhung nguoi chon duoc lam chu ho: nguoi trong ho, kem chu ho hien tai neu
+     * nguoi do nay da sang ho khac. Thieu nguoi nay thi mo form sua ho cu roi bam
+     * Luu la mat ten chu ho (BUG-47).
+     */
+    public List<NhanKhau> layNguoiChonLamChu(HoKhau ho) throws SQLException {
+        List<NhanKhau> ds = new ArrayList<>(layNhanKhauCuaHo(ho.getId()));
+        Integer chuId = ho.getChuHoId();
+        if (chuId != null && ds.stream().noneMatch(n -> n.getId() == chuId)) {
+            NhanKhau chu = nhanKhauDAO.findById(chuId);
+            if (chu != null) {
+                ds.add(chu);
+            }
+        }
+        return ds;
+    }
+
     public List<NhanKhau> timNhanKhau(String tuKhoa) throws SQLException {
-        nhanKhauDAO.traVeThuongTruKhiHetHan(LocalDate.now());
+        nhanKhauDAO.dongBoTamVang(LocalDate.now());
         if (tuKhoa == null || tuKhoa.isBlank()) {
             return nhanKhauDAO.findAll();
         }
@@ -182,6 +212,11 @@ public class HoKhauService {
             nhanKhauDAO.update(c, nk);
             if (bd != null) {
                 bienDongDAO.insert(c, bd);
+                // Nguoi roi di han, hoac vua quay lai, thi khong con la tam vang
+                if (daRoiDi(cu.getTrangThai()) || daRoiDi(nk.getTrangThai())) {
+                    tamDAO.ketThucTamVang(c, nk.getId(), LocalDate.now(),
+                            daRoiDi(nk.getTrangThai()));
+                }
             }
         });
     }
@@ -302,12 +337,18 @@ public class HoKhauService {
                 case BienDongNhanKhau.TU ->
                         nhanKhauDAO.capNhatTrangThai(c, bd.getNhanKhauId(),
                                 NhanKhau.DA_MAT);
-                case BienDongNhanKhau.CHUYEN_DEN, BienDongNhanKhau.SINH ->
+                case BienDongNhanKhau.CHUYEN_DEN ->
                         nhanKhauDAO.capNhatTrangThai(c, bd.getNhanKhauId(),
                                 NhanKhau.THUONG_TRU);
                 default -> {
-                    // TACH_HO: nguoi do van thuong tru, chi doi ho khau
+                    // TACH_HO chi doi ho khau, SINH chi ghi lich su: trang thai
+                    // (thuong tru hoac tam vang) giu nguyen
                 }
+            }
+            if (!BienDongNhanKhau.TACH_HO.equals(bd.getLoaiBienDong())
+                    && !BienDongNhanKhau.SINH.equals(bd.getLoaiBienDong())) {
+                tamDAO.ketThucTamVang(c, bd.getNhanKhauId(), LocalDate.now(),
+                        !BienDongNhanKhau.CHUYEN_DEN.equals(bd.getLoaiBienDong()));
             }
             if (doiHo(bd)) {
                 nhanKhauDAO.capNhatHoKhau(c, bd.getNhanKhauId(), bd.getHoKhauMoiId());
@@ -370,7 +411,10 @@ public class HoKhauService {
                 throw new IllegalArgumentException(
                         "Hộ mới trùng với hộ hiện tại của người này");
             }
-            if (nhanKhauDAO.dangLaChuHo(bd.getNhanKhauId())) {
+            // Chu ho ghi Chuyen den vao chinh ho minh thi khong roi ho nao ca; ho
+            // cu da chuyen di thi khong giu chan nguoi nay nua (BUG-47)
+            if (!bd.getHoKhauMoiId().equals(nk.getHoKhauId())
+                    && hoKhauDAO.findByChuHo(nk.getId()) != null) {
                 throw new IllegalArgumentException(
                         "Người này đang là chủ hộ. Hãy đổi chủ hộ trước khi chuyển sang hộ khác.");
             }
@@ -411,13 +455,14 @@ public class HoKhauService {
     }
 
     public List<TamVang> layDanhSachTamVang() throws SQLException {
-        nhanKhauDAO.traVeThuongTruKhiHetHan(LocalDate.now());
+        nhanKhauDAO.dongBoTamVang(LocalDate.now());
         return tamDAO.findAllTamVang();
     }
 
     /**
-     * Dang ky tam vang, dong thoi doi trang thai nhan khau sang TAM_VANG. Dot da
-     * qua han (khai bo sung) thi chi luu lich su, nguoi do van Thuong tru.
+     * Dang ky tam vang. Hom nay nam trong dot do thi doi luon trang thai sang
+     * TAM_VANG. Dot da qua (khai bo sung) chi luu lich su; dot chua bat dau thi
+     * den ngay dongBoTamVang moi doi (BUG-46).
      */
     public void themTamVang(TamVang tv) throws SQLException {
         if (tv.getNhanKhauId() <= 0) {
@@ -425,7 +470,7 @@ public class HoKhauService {
         }
         kiemTraKhoangNgay(tv.getTuNgay(), tv.getDenNgay());
         LocalDate homNay = LocalDate.now();
-        nhanKhauDAO.traVeThuongTruKhiHetHan(homNay);
+        nhanKhauDAO.dongBoTamVang(homNay);
         NhanKhau nk = nhanKhauDAO.findById(tv.getNhanKhauId());
         if (nk == null) {
             throw new IllegalArgumentException("Không tìm thấy nhân khẩu");
@@ -436,7 +481,7 @@ public class HoKhauService {
         }
         DatabaseConnection.giaoDich(c -> {
             tamDAO.insertTamVang(c, tv);
-            if (!tv.getDenNgay().isBefore(homNay)) {
+            if (!tv.getTuNgay().isAfter(homNay) && !tv.getDenNgay().isBefore(homNay)) {
                 nhanKhauDAO.capNhatTrangThai(c, tv.getNhanKhauId(), NhanKhau.TAM_VANG);
             }
         });
@@ -445,8 +490,8 @@ public class HoKhauService {
     /**
      * Xoa (ket thuc) mot dang ky tam vang.
      *
-     * Neu nguoi do dang o trang thai TAM_VANG va khong con dot nao khac chua het
-     * han thi tra ve THUONG_TRU. Khong lam vay thi nguoi da ve van bi tinh la
+     * Neu nguoi do dang o trang thai TAM_VANG va hom nay khong nam trong dot nao
+     * khac thi tra ve THUONG_TRU. Khong lam vay thi nguoi da ve van bi tinh la
      * vang mat mai mai. Nguoi da chuyen di hoac da mat thi giu nguyen trang thai.
      */
     public void xoaTamVang(int id) throws SQLException {
@@ -531,6 +576,13 @@ public class HoKhauService {
     private void kiemTraChuHo(HoKhau h) throws SQLException {
         if (h.getChuHoId() == null) {
             return;
+        }
+        // Ho da chuyen di giu ten chu cu, du nguoi do nay da vao ho khac (BUG-47)
+        if (h.daChuyenDi() && h.getId() > 0) {
+            HoKhau cu = hoKhauDAO.findById(h.getId());
+            if (cu != null && h.getChuHoId().equals(cu.getChuHoId())) {
+                return;
+            }
         }
         if (hoKhauDAO.laChuHoNoiKhac(h.getChuHoId(), h.getId())) {
             throw new IllegalArgumentException(

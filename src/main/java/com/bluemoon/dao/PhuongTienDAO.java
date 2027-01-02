@@ -91,6 +91,20 @@ public class PhuongTienDAO {
         }
     }
 
+    /** Ngung gui moi xe con dang gui cua ho, khi ca ho chuyen di (BUG-45). */
+    public void ngungTheoHo(Connection c, int hoKhauId, LocalDate ngay) throws SQLException {
+        String sql = """
+                UPDATE phuong_tien SET ngay_ngung = GREATEST(?, ngay_dang_ky)
+                WHERE ho_khau_id = ? AND (ngay_ngung IS NULL OR ngay_ngung > ?)
+                """;
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            DaoUtil.setNgay(ps, 1, ngay);
+            ps.setInt(2, hoKhauId);
+            DaoUtil.setNgay(ps, 3, ngay);
+            ps.executeUpdate();
+        }
+    }
+
     public void delete(int id) throws SQLException {
         try (Connection c = DatabaseConnection.getConnection();
              PreparedStatement ps =

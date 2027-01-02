@@ -6,6 +6,8 @@ import com.bluemoon.dao.KhoanThuDAO;
 import com.bluemoon.dao.PhaiThuDAO;
 import com.bluemoon.model.HoKhau;
 import com.bluemoon.model.KhoanThu;
+import com.bluemoon.model.PhaiThu;
+import com.bluemoon.util.CurrencyUtil;
 import com.bluemoon.util.Session;
 
 import java.math.BigDecimal;
@@ -37,12 +39,19 @@ public class KhoanThuService {
     }
 
     /**
-     * Mot ho dang o nhung chua co trong khoan thu, kem so tien se phai nop.
+     * Mot ho dang o can xem lai trong mot khoan thu, kem so tien se phai nop:
+     * ho chua co trong khoan, hoac ho da co nhung so xe da doi (BUG-44).
      *
-     * @param nenThem ho lap truoc khi het han nop, kha nang cao la bi sot. Ho lap
-     *                sau han nop thuong khong phai tra khoan nay.
+     * @param nenThem danh dau san. Ho lap truoc khi het han nop kha nang cao la
+     *                bi sot; ho lap sau han nop thuong khong phai tra khoan nay.
+     * @param daCo    dong phai thu hien tai, null neu ho chua co trong khoan
      */
-    public record HoChuaCo(HoKhau ho, BigDecimal soTien, boolean nenThem) {
+    public record HoChuaCo(HoKhau ho, BigDecimal soTien, boolean nenThem, PhaiThu daCo) {
+
+        /** So tien tang them (am neu giam) khi ap dung. */
+        public BigDecimal chenhLech() {
+            return daCo == null ? soTien : soTien.subtract(daCo.getSoTienPhaiNop());
+        }
     }
 
     /**
@@ -257,6 +266,9 @@ public class KhoanThuService {
      * phai tra cho thang da qua hay khong: nguoi thu xem danh sach nay roi chon.
      *
      * Ho khong phai nop dong nao (vi du khong co xe) thi khong liet ke.
+     *
+     * Voi phi gui xe, liet ke ca ho da co trong khoan ma so xe da doi sau luc
+     * tao, vi du dang ky them xe (BUG-44).
      */
     public List<HoChuaCo> layHoChuaCo(int khoanThuId) throws SQLException {
         KhoanThu kt = khoanThuDAO.findById(khoanThuId);
@@ -273,15 +285,31 @@ public class KhoanThuService {
         for (HoKhau ho : hoKhauDAO.findChuaCoTrongKhoan(c, kt)) {
             BigDecimal soTien = tinhSoTien(kt, ho);
             if (soTien.signum() > 0) {
-                ds.add(new HoChuaCo(ho, soTien, !ho.getNgayLap().isAfter(kt.getHanNop())));
+                ds.add(new HoChuaCo(ho, soTien,
+                        !ho.getNgayLap().isAfter(kt.getHanNop()), null));
+            }
+        }
+        // Dien tich sua sau thi co y khong tinh lai khoan cu (BUG-40), nen chi xet
+        // khoan tinh theo so xe.
+        if (KhoanThu.THEO_SO_LUONG.equals(kt.getCachTinh())) {
+            Map<Integer, PhaiThu> daCo = phaiThuDAO.findTheoKhoan(c, kt.getId());
+            for (HoKhau ho : hoKhauDAO.findTrongKhoan(c, kt)) {
+                PhaiThu pt = daCo.get(ho.getId());
+                BigDecimal soTien = tinhSoTien(kt, ho);
+                if (pt != null && !ho.daChuyenDi()
+                        && soTien.compareTo(pt.getSoTienPhaiNop()) != 0) {
+                    ds.add(new HoChuaCo(ho, soTien,
+                            soTien.compareTo(pt.getSoTienDaNop()) >= 0, pt));
+                }
             }
         }
         return ds;
     }
 
     /**
-     * Them cac ho da chon vao khoan thu, khong dong toi cac ho da co. Lam duoc ca
-     * khi khoan thu da co nguoi nop.
+     * Them cac ho da chon vao khoan thu, va tinh lai cac ho da chon ma so xe da
+     * doi. Khong dong toi ho nao khac. Lam duoc ca khi khoan thu da co nguoi nop:
+     * khoan thu dang bi khoa nen khong ai ghi phieu chen vao giua.
      */
     public KetQuaTao boSungHo(int khoanThuId, Collection<Integer> dsHoId)
             throws SQLException {
@@ -298,18 +326,35 @@ public class KhoanThuService {
             }
             List<HoKhau> dsThem = new ArrayList<>();
             BigDecimal tong = BigDecimal.ZERO;
-            for (HoChuaCo chuaCo : timHoChuaCo(c, kt)) {
-                if (dsHoId.contains(chuaCo.ho().getId())) {
-                    dsThem.add(chuaCo.ho());
-                    tong = tong.add(chuaCo.soTien());
+            int soTinhLai = 0;
+            for (HoChuaCo x : timHoChuaCo(c, kt)) {
+                if (!dsHoId.contains(x.ho().getId())) {
+                    continue;
                 }
+                tong = tong.add(x.chenhLech());
+                if (x.daCo() == null) {
+                    dsThem.add(x.ho());
+                    continue;
+                }
+                if (x.soTien().compareTo(x.daCo().getSoTienDaNop()) < 0) {
+                    throw new IllegalArgumentException(
+                            "Căn " + x.ho().getSoCanHo() + " đã nộp "
+                          + CurrencyUtil.tien(x.daCo().getSoTienDaNop())
+                          + ", nhiều hơn số phải nộp mới "
+                          + CurrencyUtil.tien(x.soTien())
+                          + ". Hãy huỷ phiếu thu và thu lại trước khi tính lại.");
+                }
+                phaiThuDAO.capNhatPhaiNop(c, x.daCo(), x.soTien());
+                soTinhLai++;
             }
-            if (dsThem.isEmpty()) {
+            if (dsThem.isEmpty() && soTinhLai == 0) {
                 throw new IllegalArgumentException(
                         "Các hộ đã chọn đều đã có trong khoản thu này hoặc đã chuyển đi");
             }
-            phaiThuDAO.phatSinhHangLoat(c, khoanThuId, dsThem, ho -> tinhSoTien(kt, ho));
-            ketQua[0] = new KetQuaTao(khoanThuId, dsThem.size(), tong);
+            if (!dsThem.isEmpty()) {
+                phaiThuDAO.phatSinhHangLoat(c, khoanThuId, dsThem, ho -> tinhSoTien(kt, ho));
+            }
+            ketQua[0] = new KetQuaTao(khoanThuId, dsThem.size() + soTinhLai, tong);
         });
         return ketQua[0];
     }

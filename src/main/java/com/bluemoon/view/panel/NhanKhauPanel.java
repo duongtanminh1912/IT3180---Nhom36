@@ -172,6 +172,7 @@ public class NhanKhauPanel extends JPanel {
                     SwingUtilities.getWindowAncestor(this), nk, dsHo);
             hop.setVisible(true);
             if (!hop.daLuu()) {
+                napDanhSach();   // form co the da sua doi tuong cua bang (BUG-49)
                 return;
             }
             UiUtil.chayNen(this, () -> {

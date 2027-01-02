@@ -4,6 +4,7 @@ import com.bluemoon.model.HoKhau;
 import com.bluemoon.model.HoaDonDichVu;
 import com.bluemoon.model.KhoanThu;
 import com.bluemoon.model.PhaiThu;
+import com.bluemoon.model.PhieuThu;
 import com.bluemoon.model.PhuongTien;
 import com.bluemoon.model.TamTru;
 import com.bluemoon.model.ThongKeRow;
@@ -13,6 +14,7 @@ import com.bluemoon.util.CsvExporter;
 import com.bluemoon.util.CurrencyUtil;
 import com.bluemoon.util.DocSoUtil;
 import com.bluemoon.util.PasswordUtil;
+import com.bluemoon.view.dialog.BienLaiDialog;
 
 import java.io.File;
 import java.math.BigDecimal;
@@ -52,11 +54,30 @@ public class KiemThuNghiepVu {
         kiemThuHoaDonDichVu();
         kiemThuTamTru();
         kiemThuDocDienTich();
+        kiemThuBienLai();
 
         System.out.println("\n=== KET QUA: " + soDat + " dat, " + soTruot + " truot ===");
         if (soTruot > 0) {
             System.exit(1);
         }
+    }
+
+    /** BUG-43: bien lai cua phieu da huy phai khac bien lai con gia tri. */
+    private static void kiemThuBienLai() {
+        nhom("Bien lai");
+        PhieuThu p = new PhieuThu();
+        p.setMaPhieu("PT202701-0001");
+        p.setNgayNop(LocalDate.of(2027, 1, 2));
+        p.setSoTien(new BigDecimal("641750"));
+        p.setHinhThuc("TIEN_MAT");
+        sai("Phieu hop le khong ghi chu huy",
+                BienLaiDialog.dungNoiDung(p).contains("ĐÃ HUỶ"));
+        p.setDaHuy(true);
+        p.setLyDoHuy("Thu nhầm hộ");
+        String huy = BienLaiDialog.dungNoiDung(p);
+        dung("Phieu da huy ghi ro khong co gia tri",
+                huy.contains("PHIẾU ĐÃ HUỶ - KHÔNG CÓ GIÁ TRỊ"));
+        dung("Phieu da huy ghi ly do", huy.contains("Thu nhầm hộ"));
     }
 
     // ------------------------------------------------------------------

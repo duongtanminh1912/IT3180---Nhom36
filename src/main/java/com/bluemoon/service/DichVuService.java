@@ -1,7 +1,9 @@
 package com.bluemoon.service;
 
+import com.bluemoon.dao.HoKhauDAO;
 import com.bluemoon.dao.HoaDonDichVuDAO;
 import com.bluemoon.dao.PhuongTienDAO;
+import com.bluemoon.model.HoKhau;
 import com.bluemoon.model.HoaDonDichVu;
 import com.bluemoon.model.PhuongTien;
 import com.bluemoon.util.CurrencyUtil;
@@ -34,6 +36,7 @@ public class DichVuService {
 
     private final PhuongTienDAO phuongTienDAO = new PhuongTienDAO();
     private final HoaDonDichVuDAO hoaDonDAO = new HoaDonDichVuDAO();
+    private final HoKhauDAO hoKhauDAO = new HoKhauDAO();
 
     // ---------------------------- PHUONG TIEN --------------------------
 
@@ -52,8 +55,11 @@ public class DichVuService {
         kiemTraPhuongTien(pt, LocalDate.now());
         if (phuongTienDAO.trungBienSo(pt.getBienSo(), 0)) {
             throw new IllegalArgumentException(
-                    "Biển số " + pt.getBienSo() + " đã được đăng ký");
+                    "Biển số " + pt.getBienSo() + " đã được đăng ký. "
+                  + "Nếu xe đổi sang hộ khác, hãy sửa chính xe đó: chọn hộ mới "
+                  + "và để trống ngày ngừng gửi.");
         }
+        kiemTraHoGuiXe(pt);
         phuongTienDAO.insert(pt);
     }
 
@@ -61,9 +67,25 @@ public class DichVuService {
         kiemTraPhuongTien(pt, LocalDate.now());
         if (phuongTienDAO.trungBienSo(pt.getBienSo(), pt.getId())) {
             throw new IllegalArgumentException(
-                    "Biển số " + pt.getBienSo() + " đã được đăng ký");
+                    "Biển số " + pt.getBienSo() + " đã được đăng ký. "
+                  + "Nếu xe đổi sang hộ khác, hãy sửa chính xe đó: chọn hộ mới "
+                  + "và để trống ngày ngừng gửi.");
         }
+        kiemTraHoGuiXe(pt);
         phuongTienDAO.update(pt);
+    }
+
+    /** Ho da chuyen di thi khong con xe nao dang gui (BUG-45). */
+    private void kiemTraHoGuiXe(PhuongTien pt) throws SQLException {
+        if (!pt.dangGui()) {
+            return;
+        }
+        HoKhau ho = hoKhauDAO.findById(pt.getHoKhauId());
+        if (ho == null || ho.daChuyenDi()) {
+            throw new IllegalArgumentException(
+                    "Hộ này không tồn tại hoặc đã chuyển đi, không gửi xe được. "
+                  + "Nếu xe chuyển sang hộ khác, hãy chọn hộ đó.");
+        }
     }
 
     /**

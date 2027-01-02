@@ -58,7 +58,7 @@ public class KhoanThuPanel extends JPanel {
         JButton btnXoa    = UiUtil.nut("Xoá");
         JButton btnLamMoi = UiUtil.nut("Làm mới");
         JButton btnDong   = UiUtil.nut("Đóng / Mở lại");
-        JButton btnBoSung = UiUtil.nut("Bổ sung hộ mới");
+        JButton btnBoSung = UiUtil.nut("Bổ sung / tính lại hộ");
 
         btnTao.addActionListener(e -> taoKhoanThu());
         btnDong.addActionListener(e -> doiTrangThai());
@@ -109,7 +109,8 @@ public class KhoanThuPanel extends JPanel {
                     + service.demHoPhatSinh(kt.getId()) + " hộ";
         int soChuaCo = service.layHoChuaCo(kt.getId()).size();
         return soChuaCo == 0 ? moTa : moTa + "  ·  còn " + soChuaCo
-                + " hộ đang ở chưa có trong khoản này, bấm Bổ sung hộ mới để xem";
+                + " hộ chưa có trong khoản này hoặc đã đổi số xe, "
+                + "bấm Bổ sung / tính lại hộ để xem";
     }
 
     // ---------------------------- Thao tac -----------------------------
@@ -156,6 +157,7 @@ public class KhoanThuPanel extends JPanel {
                 SwingUtilities.getWindowAncestor(this), kt);
         hop.setVisible(true);
         if (!hop.daLuu()) {
+            napDanhSach();   // form co the da sua doi tuong cua bang (BUG-49)
             return;
         }
         UiUtil.chayNen(this, () -> {
@@ -188,7 +190,7 @@ public class KhoanThuPanel extends JPanel {
         UiUtil.chayNen(this, () -> service.layHoChuaCo(kt.getId()), dsHo -> {
             if (dsHo.isEmpty()) {
                 UiUtil.canhBao(this, "Không có hộ nào cần bổ sung: mọi hộ đang ở\n"
-                        + "và phải nộp khoản này đều đã có trong danh sách.");
+                        + "và phải nộp khoản này đều đã có, đúng số tiền.");
                 return;
             }
             BoSungHoDialog hop = new BoSungHoDialog(
@@ -201,9 +203,9 @@ public class KhoanThuPanel extends JPanel {
                     () -> service.boSungHo(kt.getId(), hop.getDsHoId()),
                     ketQua -> {
                         napDanhSach();
-                        UiUtil.thongBao(this, "Đã thêm " + ketQua.soHoPhatSinh()
-                                + " hộ vào khoản \"" + kt.getTenKhoanThu() + "\".\n"
-                                + "Phải thu thêm: "
+                        UiUtil.thongBao(this, "Đã cập nhật " + ketQua.soHoPhatSinh()
+                                + " hộ trong khoản \"" + kt.getTenKhoanThu() + "\".\n"
+                                + "Phải thu thay đổi: "
                                 + CurrencyUtil.tien(ketQua.tongDuKien()));
                     });
         });

@@ -50,12 +50,22 @@ public class BienLaiDialog extends JDialog {
         setLocationRelativeTo(cha);
     }
 
-    private String dungNoiDung(PhieuThu p) {
+    /** Noi dung bien lai. De static va public de kiem thu duoc ma khong mo cua so. */
+    public static String dungNoiDung(PhieuThu p) {
         StringBuilder s = new StringBuilder();
         s.append("      BAN QUẢN TRỊ CHUNG CƯ BLUEMOON\n");
         s.append("        Ngã tư Văn Phú, Hà Nội\n");
         s.append("\n");
         s.append("           BIÊN LAI THU TIỀN\n");
+        // Phieu da huy van xem va in duoc de doi chieu, nhung khong duoc trong
+        // giong bien lai con gia tri (BUG-43).
+        if (p.isDaHuy()) {
+            s.append("\n");
+            s.append("   *** PHIẾU ĐÃ HUỶ - KHÔNG CÓ GIÁ TRỊ ***\n");
+            if (p.getLyDoHuy() != null && !p.getLyDoHuy().isBlank()) {
+                s.append(xuongDong("Lý do huỷ   : ", p.getLyDoHuy()));
+            }
+        }
         s.append("\n");
         s.append("Mã phiếu    : ").append(p.getMaPhieu()).append('\n');
         s.append("Ngày nộp    : ").append(CurrencyUtil.ngay(p.getNgayNop())).append('\n');

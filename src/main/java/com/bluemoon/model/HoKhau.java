@@ -68,8 +68,12 @@ public class HoKhau {
     public int getSoLuongTinhPhi()          { return soLuongTinhPhi; }
     public void setSoLuongTinhPhi(int v)    { this.soLuongTinhPhi = v; }
 
+    public boolean daChuyenDi()             { return DA_CHUYEN_DI.equals(trangThai); }
+
+    /** Ho cu va ho moi co the cung mot can ho, nen phai ghi ro ho nao da di. */
     @Override
     public String toString() {
-        return soCanHo + " - " + (tenChuHo == null ? "chưa có chủ hộ" : tenChuHo);
+        return soCanHo + " - " + (tenChuHo == null ? "chưa có chủ hộ" : tenChuHo)
+             + (daChuyenDi() ? " (đã chuyển đi)" : "");
     }
 }

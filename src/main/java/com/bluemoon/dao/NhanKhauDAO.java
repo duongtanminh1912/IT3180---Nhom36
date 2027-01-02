@@ -193,36 +193,47 @@ public class NhanKhauDAO {
     }
 
     /**
-     * Dua ve Thuong tru nhung nguoi dang Tam vang ma moi dot tam vang deu da het
-     * han (BUG-31). Goi truoc khi hien danh sach.
+     * Dong bo trang thai voi cac dot tam vang, goi truoc khi hien danh sach:
+     *   - dang Tam vang ma hom nay khong nam trong dot nao thi ve Thuong tru
+     *     (BUG-31). Nguoi khong co dot nao thi giu nguyen;
+     *   - dang Thuong tru ma dot dang ky truoc da bat dau thi thanh Tam vang
+     *     (BUG-46).
      *
-     * MAX la NULL khi khong co dot nao, phep so sanh khi do khong dung nen nguoi
-     * do duoc giu nguyen.
-     *
-     * Doc truoc, chi UPDATE khi that su co nguoi het han: UPDATE luon khoa cac
+     * Doc truoc, chi UPDATE khi that su co nguoi can doi: UPDATE luon khoa cac
      * dong no quet qua, khong nen chay moi lan mo man hinh.
      */
-    public void traVeThuongTruKhiHetHan(LocalDate homNay) throws SQLException {
-        String dieuKien = """
-                 WHERE nk.trang_thai = 'TAM_VANG'
-                   AND (SELECT MAX(tv.den_ngay) FROM tam_vang tv
-                         WHERE tv.nhan_khau_id = nk.id) < ?
+    public void dongBoTamVang(LocalDate homNay) throws SQLException {
+        String dangVang = """
+                EXISTS (SELECT 1 FROM tam_vang tv
+                         WHERE tv.nhan_khau_id = nk.id
+                           AND tv.tu_ngay <= ? AND tv.den_ngay >= ?)
                 """;
         try (Connection c = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT 1 FROM nhan_khau nk" + dieuKien + " LIMIT 1")) {
-                DaoUtil.setNgay(ps, 1, homNay);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        return;
-                    }
+            doiTrangThaiTheoNgay(c, "THUONG_TRU", " WHERE nk.trang_thai = 'TAM_VANG'"
+                    + " AND EXISTS (SELECT 1 FROM tam_vang x WHERE x.nhan_khau_id = nk.id)"
+                    + " AND NOT " + dangVang, homNay);
+            doiTrangThaiTheoNgay(c, "TAM_VANG",
+                    " WHERE nk.trang_thai = 'THUONG_TRU' AND " + dangVang, homNay);
+        }
+    }
+
+    private void doiTrangThaiTheoNgay(Connection c, String sang, String dieuKien,
+                                      LocalDate homNay) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM nhan_khau nk" + dieuKien + " LIMIT 1")) {
+            DaoUtil.setNgay(ps, 1, homNay);
+            DaoUtil.setNgay(ps, 2, homNay);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return;
                 }
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE nhan_khau nk SET nk.trang_thai = 'THUONG_TRU'" + dieuKien)) {
-                DaoUtil.setNgay(ps, 1, homNay);
-                ps.executeUpdate();
-            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE nhan_khau nk SET nk.trang_thai = '" + sang + "'" + dieuKien)) {
+            DaoUtil.setNgay(ps, 1, homNay);
+            DaoUtil.setNgay(ps, 2, homNay);
+            ps.executeUpdate();
         }
     }
 
@@ -250,13 +261,43 @@ public class NhanKhauDAO {
         }
     }
 
-    /** Chuyen nguoi sang ho khac (tach ho, chuyen den). */
+    /**
+     * Chuyen nguoi sang ho khac (tach ho, chuyen den). Quan he voi chu ho cu
+     * khong con dung o ho moi nen de trong (BUG-48).
+     */
     public void capNhatHoKhau(Connection c, int id, int hoKhauId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE nhan_khau SET ho_khau_id = ? WHERE id = ?")) {
+                "UPDATE nhan_khau SET quan_he_chu_ho = IF(ho_khau_id <=> ?, quan_he_chu_ho, NULL), "
+              + "ho_khau_id = ? WHERE id = ?")) {
             ps.setInt(1, hoKhauId);
-            ps.setInt(2, id);
+            ps.setInt(2, hoKhauId);
+            ps.setInt(3, id);
             ps.executeUpdate();
+        }
+    }
+
+    /**
+     * Ho doi chu (BUG-48): nguoi moi mang quan he "Chu ho", nguoi cu khong con
+     * mang chu do nua. Quan he that cua nguoi cu thi phan mem khong biet, de
+     * trong cho nguoi dung ghi.
+     */
+    public void doiChuHo(Connection c, Integer chuCuId, Integer chuMoiId) throws SQLException {
+        if (chuCuId != null) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE nhan_khau SET quan_he_chu_ho = NULL "
+                  + "WHERE id = ? AND quan_he_chu_ho = ?")) {
+                ps.setInt(1, chuCuId);
+                ps.setString(2, NhanKhau.QUAN_HE_CHU_HO);
+                ps.executeUpdate();
+            }
+        }
+        if (chuMoiId != null) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE nhan_khau SET quan_he_chu_ho = ? WHERE id = ?")) {
+                ps.setString(1, NhanKhau.QUAN_HE_CHU_HO);
+                ps.setInt(2, chuMoiId);
+                ps.executeUpdate();
+            }
         }
     }
 
@@ -271,7 +312,7 @@ public class NhanKhauDAO {
         }
     }
 
-    /** Nguoi nay co dang la chu ho o dau khong. */
+    /** Nguoi nay co la chu ho o dau khong, ke ca ho da chuyen di. Dung khi xoa. */
     public boolean dangLaChuHo(int nhanKhauId) throws SQLException {
         String sql = "SELECT COUNT(*) FROM ho_khau WHERE chu_ho_id = ?";
         try (Connection c = DatabaseConnection.getConnection();

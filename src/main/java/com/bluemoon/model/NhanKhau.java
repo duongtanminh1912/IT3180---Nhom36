@@ -5,6 +5,9 @@ import java.time.LocalDate;
 /** Mot nguoi trong ho gia dinh. */
 public class NhanKhau {
 
+    /** Gia tri cot quan_he_chu_ho cua chinh chu ho. */
+    public static final String QUAN_HE_CHU_HO = "Chủ hộ";
+
     public static final String THUONG_TRU   = "THUONG_TRU";
     public static final String TAM_VANG     = "TAM_VANG";
     public static final String DA_CHUYEN_DI = "DA_CHUYEN_DI";

@@ -273,10 +273,11 @@ public class HoKhauPanel extends JPanel {
         }
         // Form ghi thang vao ho, nen phai nho trang thai cu truoc khi mo
         boolean dangO = HoKhau.DANG_O.equals(ho.getTrangThai());
+        Integer chuCu = ho.getChuHoId();
 
         UiUtil.chayNen(this,
                 () -> new Object[]{hoKhauService.layDanhSachCanHo(),
-                                   hoKhauService.layNhanKhauCuaHo(ho.getId())},
+                                   hoKhauService.layNguoiChonLamChu(ho)},
                 duLieu -> {
                     // Chi cho chon can trong va can ho dang o
                     @SuppressWarnings("unchecked")
@@ -292,34 +293,74 @@ public class HoKhauPanel extends JPanel {
                             ho, dsCanHo, dsNhanKhau);
                     hop.setVisible(true);
                     if (!hop.daLuu()) {
+                        napDanhSach();   // form co the da sua doi tuong cua bang (BUG-49)
                         return;
                     }
-                    if (dangO && HoKhau.DA_CHUYEN_DI.equals(ho.getTrangThai())
-                            && !xacNhanCaHoChuyenDi(ho, dsNhanKhau)) {
-                        napDanhSach();
+                    if (!dangO || !ho.daChuyenDi()) {
+                        luuHo(ho, chuCu);
                         return;
                     }
-                    UiUtil.chayNen(this, () -> {
-                        hoKhauService.capNhatHo(hop.getHoKhau());
-                        return null;
-                    }, khongDung -> napDanhSach(), ex -> {
-                        // Form da ghi vao doi tuong cua bang, nap lai cho dung CSDL
-                        UiUtil.hienLoi(this, ex);
-                        napDanhSach();
-                    });
+                    // Doc cong no sau khi bam Luu, de so tien bao ra la moi nhat
+                    UiUtil.chayNen(this,
+                            () -> thuPhiService.layCongNoConLai(ho.getId()),
+                            dsNo -> {
+                                if (xacNhanCaHoChuyenDi(ho, dsNhanKhau, dsNo)) {
+                                    luuHo(ho, chuCu);
+                                } else {
+                                    napDanhSach();
+                                }
+                            }, ex -> baoLoiVaNapLai(ex));
                 });
     }
 
-    /** Cho nguoi dung biet truoc nhung ai trong ho se bi doi trang thai theo. */
-    private boolean xacNhanCaHoChuyenDi(HoKhau ho, List<NhanKhau> dsNhanKhau) {
+    private void luuHo(HoKhau ho, Integer chuCu) {
+        UiUtil.chayNen(this, () -> {
+            hoKhauService.capNhatHo(ho);
+            return null;
+        }, khongDung -> {
+            napDanhSach();
+            // Quan he cua nhung nguoi con lai phan mem khong tu doan duoc (BUG-48)
+            if (chuCu != null && ho.getChuHoId() != null
+                    && !chuCu.equals(ho.getChuHoId())) {
+                UiUtil.thongBao(this, "Đã đổi chủ hộ căn " + ho.getSoCanHo() + ".\n"
+                        + "Hãy sang tab Nhân khẩu sửa lại \"Quan hệ với chủ hộ\" của\n"
+                        + "chủ hộ cũ và những người khác trong hộ.");
+            }
+        }, ex -> baoLoiVaNapLai(ex));
+    }
+
+    /** Form da ghi vao doi tuong cua bang, nap lai cho dung CSDL. */
+    private void baoLoiVaNapLai(Exception ex) {
+        UiUtil.hienLoi(this, ex);
+        napDanhSach();
+    }
+
+    /**
+     * Cho nguoi dung biet truoc ho con no bao nhieu (BUG-42) va nhung ai trong
+     * ho se bi doi trang thai theo. Con no van cho chuyen: ho da di that thi so
+     * sach phai ghi dung, khoan no van giu va thu tiep o tab Thu phi.
+     */
+    private boolean xacNhanCaHoChuyenDi(HoKhau ho, List<NhanKhau> dsNhanKhau,
+                                        List<PhaiThu> dsNo) {
         long soNguoi = dsNhanKhau.stream()
                 .filter(nk -> NhanKhau.THUONG_TRU.equals(nk.getTrangThai())
                            || NhanKhau.TAM_VANG.equals(nk.getTrangThai()))
                 .count();
-        return soNguoi == 0 || UiUtil.xacNhan(this,
-                "Chuyển hộ " + ho.getSoCanHo() + " sang Đã chuyển đi?\n"
-              + soNguoi + " người đang ở trong hộ cũng được ghi biến động Chuyển đi, "
-              + "ngày hôm nay.");
+        StringBuilder hoi = new StringBuilder();
+        if (!dsNo.isEmpty()) {
+            hoi.append("HỘ NÀY CÒN NỢ ").append(UiUtil.tien(tinhTongNo(dsNo)))
+               .append(" (").append(dsNo.size()).append(" khoản).\n")
+               .append("Nên thu đủ trước khi cho chuyển đi. Nếu vẫn chuyển, khoản nợ\n")
+               .append("được giữ lại và thu tiếp ở tab Thu phí.\n\n");
+        }
+        hoi.append("Chuyển hộ ").append(ho.getSoCanHo()).append(" sang Đã chuyển đi?");
+        if (soNguoi > 0) {
+            hoi.append("\n").append(soNguoi)
+               .append(" người đang ở trong hộ cũng được ghi biến động Chuyển đi, ")
+               .append("ngày hôm nay.");
+        }
+        hoi.append("\nXe của hộ sẽ ngừng gửi và khách tạm trú hết hạn từ hôm nay.");
+        return UiUtil.xacNhan(this, hoi.toString());
     }
 
     private void xoaHo() {

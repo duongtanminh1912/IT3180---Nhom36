@@ -75,7 +75,11 @@ CREATE TABLE nhan_khau (
 ALTER TABLE ho_khau
   ADD CONSTRAINT fk_hokhau_chuho
   FOREIGN KEY (chu_ho_id) REFERENCES nhan_khau(id),
-  ADD CONSTRAINT uq_hokhau_chuho UNIQUE (chu_ho_id);
+  ADD INDEX idx_hokhau_chuho (chu_ho_id),
+  -- Mot nguoi chi lam chu MOT ho dang o. Ho da chuyen di van giu ten chu cu,
+  -- nen phai tinh theo trang thai chu khong UNIQUE thang cot chu_ho_id.
+  ADD UNIQUE INDEX uq_hokhau_chuho_dang_o
+      ((CASE WHEN trang_thai = 'DANG_O' THEN chu_ho_id END));
 
 -- ---------------------------------------------------------------------
 -- 5. Bien dong nhan khau: chuyen den, chuyen di, sinh, tu, tach ho

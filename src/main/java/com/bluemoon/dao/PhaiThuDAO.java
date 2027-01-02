@@ -7,7 +7,9 @@ import com.bluemoon.model.PhaiThu;
 import java.math.BigDecimal;
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /** Truy cap bang phai_thu. */
@@ -148,6 +150,56 @@ public class PhaiThuDAO {
             ps.setBigDecimal(1, daNopMoi);
             ps.setString(2, PhaiThu.tinhTrangThai(daNopMoi, phaiNop));
             ps.setInt(3, phaiThuId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Cac dong phai thu cua mot khoan, tra theo id ho. Khong kem ten khoan, ten ho. */
+    public Map<Integer, PhaiThu> findTheoKhoan(Connection c, int khoanThuId)
+            throws SQLException {
+        String sql = """
+                SELECT id, khoan_thu_id, ho_khau_id,
+                       so_tien_phai_nop, so_tien_da_nop, trang_thai
+                FROM phai_thu WHERE khoan_thu_id = ?
+                """;
+        Map<Integer, PhaiThu> ds = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, khoanThuId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    PhaiThu pt = mapCongNo(rs);
+                    ds.put(pt.getHoKhauId(), pt);
+                }
+            }
+        }
+        return ds;
+    }
+
+    /**
+     * Doi so phai nop cua mot ho (BUG-44). Ho khong con phai nop gi thi xoa dong,
+     * tru khi da co phieu thu tro toi (ke ca phieu huy): khi do giu lai voi 0 d.
+     */
+    public void capNhatPhaiNop(Connection c, PhaiThu pt, BigDecimal phaiNopMoi)
+            throws SQLException {
+        if (phaiNopMoi.signum() == 0) {
+            try (PreparedStatement ps = c.prepareStatement("""
+                    DELETE FROM phai_thu
+                    WHERE id = ? AND NOT EXISTS
+                          (SELECT 1 FROM phieu_thu p WHERE p.phai_thu_id = ?)
+                    """)) {
+                ps.setInt(1, pt.getId());
+                ps.setInt(2, pt.getId());
+                if (ps.executeUpdate() == 1) {
+                    return;
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE phai_thu SET so_tien_phai_nop = ?, trang_thai = ? WHERE id = ?")) {
+            ps.setBigDecimal(1, phaiNopMoi);
+            ps.setString(2, phaiNopMoi.signum() == 0 ? PhaiThu.DA_NOP_DU
+                    : PhaiThu.tinhTrangThai(pt.getSoTienDaNop(), phaiNopMoi));
+            ps.setInt(3, pt.getId());
             ps.executeUpdate();
         }
     }

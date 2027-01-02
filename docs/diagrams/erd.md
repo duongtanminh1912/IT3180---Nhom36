@@ -11,7 +11,7 @@ Ký hiệu bản số (crow's foot):
 | `\|\|` | đúng một |
 | `\|o` | không hoặc một |
 | `o{` | không hoặc nhiều |
-| `o\|` / `\|o` ở cả hai đầu | một – một tuỳ chọn (ví dụ chủ hộ, nhờ UNIQUE `uq_hokhau_chuho`) |
+| `o\|` / `\|o` ở cả hai đầu | một – một tuỳ chọn (ví dụ chủ hộ, nhờ UNIQUE `uq_hokhau_chuho_dang_o`) |
 
 Mọi đường nối trong sơ đồ đều tương ứng với một khoá ngoại thật trong CSDL.
 
@@ -44,7 +44,7 @@ erDiagram
         int id PK
         varchar ma_ho_khau UK "20, NOT NULL"
         int can_ho_id FK "NOT NULL"
-        int chu_ho_id FK,UK "NULL, UNIQUE uq_hokhau_chuho"
+        int chu_ho_id FK,UK "NULL, UNIQUE uq_hokhau_chuho_dang_o"
         date ngay_lap "NOT NULL"
         enum trang_thai "DANG_O | DA_CHUYEN_DI"
     }
@@ -178,7 +178,7 @@ erDiagram
 | --- | --- | --- |
 | `tai_khoan` | Tài khoản đăng nhập của Ban quản trị. | PK `id`; UNIQUE `ten_dang_nhap`; `vai_tro` ENUM `TRUONG_BAN`/`KE_TOAN`; `trang_thai` 1 = hoạt động, 0 = khoá. |
 | `can_ho` | Căn hộ vật lý; `dien_tich` là căn cứ tính phí theo diện tích. | PK `id`; UNIQUE `so_can_ho`; CHECK `chk_dien_tich` (`dien_tich > 0`); CHECK `chk_tang` (`tang BETWEEN 1 AND 30`). |
-| `ho_khau` | Hộ gia đình — đơn vị nộp tiền. | PK `id`; UNIQUE `ma_ho_khau`; FK `can_ho_id` → `can_ho` (NOT NULL, RESTRICT); FK `chu_ho_id` → `nhan_khau` (NULL, RESTRICT) và UNIQUE `uq_hokhau_chuho` — mỗi người làm chủ tối đa một hộ; cả hai được thêm bằng `ALTER TABLE` sau khi tạo `nhan_khau` vì tham chiếu vòng. |
+| `ho_khau` | Hộ gia đình — đơn vị nộp tiền. | PK `id`; UNIQUE `ma_ho_khau`; FK `can_ho_id` → `can_ho` (NOT NULL, RESTRICT); FK `chu_ho_id` → `nhan_khau` (NULL, RESTRICT) và UNIQUE `uq_hokhau_chuho_dang_o` — mỗi người làm chủ tối đa một hộ **đang ở**; cả hai được thêm bằng `ALTER TABLE` sau khi tạo `nhan_khau` vì tham chiếu vòng. |
 | `nhan_khau` | Người thuộc một hộ. | PK `id`; UNIQUE `cccd` (cho phép nhiều NULL); FK `ho_khau_id` → `ho_khau` **ON DELETE SET NULL**. Chỉ mục `idx_nhan_khau_ho`, `idx_nhan_khau_ten`. |
 | `bien_dong_nhan_khau` | Lịch sử chuyển đến, chuyển đi, sinh, tử, tách hộ. | FK `nhan_khau_id` → `nhan_khau` **ON DELETE CASCADE**; FK `fk_biendong_hokhau_cu` (`ho_khau_cu_id`) và `fk_biendong_hokhau_moi` (`ho_khau_moi_id`) → `ho_khau` **ON DELETE SET NULL**. |
 | `tam_tru` | Người ngoài ở nhờ tại một hộ. | FK `ho_khau_id` → `ho_khau` **ON DELETE CASCADE**; CHECK `chk_tamtru_ngay` (`den_ngay >= tu_ngay`). |

@@ -38,7 +38,7 @@ public class TamVangDialog extends JDialog {
         form.themGoiY("Ngày ghi dạng dd/MM/yyyy");
         form.them("Nơi đến:", txtNoiDen);
         form.them("Lý do:", txtLyDo);
-        form.themGoiY("Nhân khẩu sẽ chuyển sang trạng thái Tạm vắng");
+        form.themGoiY("Trạng thái tự đổi sang Tạm vắng từ ngày bắt đầu, và trở lại khi hết hạn");
 
         LocalDate homNay = LocalDate.now();
         txtTuNgay.setText(CurrencyUtil.ngay(homNay));

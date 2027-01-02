@@ -53,6 +53,33 @@ public class HoKhauDAO {
     }
 
     /**
+     * Cac ho can lam viec o tab Thu phi (BUG-42): moi ho dang o, va ho da chuyen
+     * di neu
+     *   - con no, de thu not; hoac
+     *   - con phieu thu thuoc khoan dang mo. Phieu do van huy duoc, neu an ho di
+     *     ngay khi no ve 0 thi thu nham khong con cho nao de sua.
+     *
+     * Ho da chuyen di xep cuoi danh sach.
+     */
+    public List<HoKhau> findDeThuPhi() throws SQLException {
+        String sql = CHON + """
+                 WHERE hk.trang_thai = 'DANG_O'
+                    OR EXISTS (SELECT 1 FROM phai_thu p
+                                WHERE p.ho_khau_id = hk.id
+                                  AND p.trang_thai <> 'DA_NOP_DU')
+                    OR EXISTS (SELECT 1 FROM phieu_thu t
+                                 JOIN khoan_thu kt ON kt.id = t.khoan_thu_id
+                                WHERE t.ho_khau_id = hk.id
+                                  AND t.da_huy = 0
+                                  AND kt.trang_thai = 'DANG_THU')
+                 ORDER BY hk.trang_thai <> 'DANG_O', ch.tang, ch.so_can_ho, hk.id
+                """;
+        try (Connection c = DatabaseConnection.getConnection()) {
+            return truyVan(c, sql);
+        }
+    }
+
+    /**
      * Cac ho dang o, dung khi phat sinh mot khoan thu moi.
      *
      * Nhan Connection tu ben ngoai de tham gia cung transaction voi cac thao tac
@@ -207,21 +234,22 @@ public class HoKhauDAO {
      * Sua ho trong transaction cua nguoi goi. Doi can ho hoac chuyen di thi
      * trang thai can ho cu va moi cung doi theo (BUG-06 mo rong).
      *
-     * @return trang thai cua ho TRUOC khi sua, de tang nghiep vu biet ho nay co
-     *         vua chuyen di hay khong (BUG-32)
+     * @return trang thai va chu ho TRUOC khi sua, de tang nghiep vu biet ho nay
+     *         co vua chuyen di (BUG-32) hay vua doi chu (BUG-48) khong
      */
-    public String update(Connection c, HoKhau h) throws SQLException {
+    public TruocKhiSua update(Connection c, HoKhau h) throws SQLException {
         int canHoCu;
-        String trangThaiCu;
+        TruocKhiSua cu;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT can_ho_id, trang_thai FROM ho_khau WHERE id = ? FOR UPDATE")) {
+                "SELECT can_ho_id, trang_thai, chu_ho_id FROM ho_khau WHERE id = ? FOR UPDATE")) {
             ps.setInt(1, h.getId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new IllegalArgumentException("Không tìm thấy hộ khẩu");
                 }
                 canHoCu = rs.getInt("can_ho_id");
-                trangThaiCu = rs.getString("trang_thai");
+                cu = new TruocKhiSua(rs.getString("trang_thai"),
+                                     DaoUtil.getInteger(rs, "chu_ho_id"));
             }
         }
         if (HoKhau.DANG_O.equals(h.getTrangThai())) {
@@ -246,7 +274,11 @@ public class HoKhauDAO {
             CanHoDAO.tinhLaiTrangThai(c, canHoCu);
         }
         CanHoDAO.tinhLaiTrangThai(c, h.getCanHoId());
-        return trangThaiCu;
+        return cu;
+    }
+
+    /** Nhung thu cua ho truoc mot lan sua ma tang nghiep vu can so sanh. */
+    public record TruocKhiSua(String trangThai, Integer chuHoId) {
     }
 
     /**
@@ -285,10 +317,14 @@ public class HoKhauDAO {
         }
     }
 
-    /** Ho ma nguoi nay dang lam chu, null neu khong lam chu ho nao. */
+    /**
+     * Ho DANG O ma nguoi nay lam chu, null neu khong co. Ho da chuyen di van giu
+     * ten chu cu de doi chieu cong no, nhung khong giu chan nguoi do (BUG-47).
+     */
     public HoKhau findByChuHo(int nhanKhauId) throws SQLException {
         try (Connection c = DatabaseConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(CHON + " WHERE hk.chu_ho_id = ?")) {
+             PreparedStatement ps = c.prepareStatement(CHON
+                     + " WHERE hk.chu_ho_id = ? AND hk.trang_thai = 'DANG_O'")) {
             ps.setInt(1, nhanKhauId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? map(rs) : null;
@@ -312,11 +348,12 @@ public class HoKhauDAO {
     }
 
     /**
-     * Nguoi nay da la chu ho cua mot ho khac (khac boQuaHoId) chua.
-     * Mot nguoi chi duoc lam chu mot ho (BUG-10).
+     * Nguoi nay da la chu ho cua mot ho dang o khac (khac boQuaHoId) chua.
+     * Mot nguoi chi duoc lam chu mot ho dang o (BUG-10, BUG-47).
      */
     public boolean laChuHoNoiKhac(int nhanKhauId, int boQuaHoId) throws SQLException {
-        String sql = "SELECT 1 FROM ho_khau WHERE chu_ho_id = ? AND id <> ?";
+        String sql = "SELECT 1 FROM ho_khau WHERE chu_ho_id = ? AND id <> ? "
+                   + "AND trang_thai = 'DANG_O'";
         try (Connection c = DatabaseConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, nhanKhauId);

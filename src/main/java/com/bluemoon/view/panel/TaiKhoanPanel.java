@@ -117,7 +117,11 @@ public class TaiKhoanPanel extends JPanel {
         UiUtil.chayNen(this, () -> {
             service.capNhat(hop.getTaiKhoan());
             return null;
-        }, khongDung -> napDanhSach());
+        }, khongDung -> napDanhSach(), ex -> {
+            // Form da ghi vao doi tuong cua bang, nap lai cho dung CSDL (BUG-49)
+            UiUtil.hienLoi(this, ex);
+            napDanhSach();
+        });
     }
 
     private void datLaiMatKhau() {

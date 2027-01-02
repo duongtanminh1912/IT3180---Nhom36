@@ -1342,10 +1342,10 @@ public class KiemThuTichHop {
     }
 
     // =====================================================================
-    // SOAT LOI DOT 2: BUG-23 den BUG-41. So trong ma ca la so loi.
+    // SOAT LOI DOT 2: BUG-23 den BUG-48. So trong ma ca la so loi.
     // =====================================================================
     private static void kiemThuSoatLoiDot2() throws Exception {
-        nhom("B2 - Soat loi dot 2 (BUG-23 den BUG-41)");
+        nhom("B2 - Soat loi dot 2 (BUG-23 den BUG-48)");
         kiemThuXoaCoLichSu();
         kiemThuRangBuocCsdl();
         kiemThuSuaKhoanThu();
@@ -1359,6 +1359,12 @@ public class KiemThuTichHop {
         kiemThuTienVaNgayNop();
         kiemThuSuaCanHo();
         kiemThuMatKhauSauDatLai();
+        kiemThuHoChuyenDiConNo();
+        kiemThuTinhLaiPhiXe();
+        kiemThuHoDiThiXeVaTamTruDung();
+        kiemThuTamVangTheoNgay();
+        kiemThuChuHoCuQuayLai();
+        kiemThuDoiChuHo();
         Session.dangXuat();
     }
 
@@ -1783,6 +1789,249 @@ public class KiemThuTichHop {
         dung("IT-B37-03 hai may cung ghi Chuyen di mot nguoi: may sau bi chan ro rang [" + loiHaiMay + "]",
                 loiHaiMay instanceof IllegalArgumentException && loiHaiMay.getMessage().contains("đã chuyển đi"));
         bang("IT-B37-03 may sau khong ghi them dong nao", 0, soBienDong(15));
+    }
+
+    /** BUG-42: ho chuyen di khi con no thi khoan no van con va van thu duoc. */
+    private static void kiemThuHoChuyenDiConNo() throws Exception {
+        datLaiCsdl();
+        auth.dangNhap("ketoan", "ketoan123");
+        BigDecimal no = tongNo(1);
+        bang("IT-B42-01 ho 1 dang no hai khoan", new BigDecimal("697500"), no.setScale(0));
+        chuyenDi(1);
+
+        bang("IT-B42-02 chuyen di khong lam mat khoan no", no, tongNo(1));
+        List<HoKhau> ds = hoKhau.layHoDeThuPhi();
+        HoKhau cuoi = ds.get(ds.size() - 1);
+        bang("IT-B42-03 ho con no van o tab Thu phi, xep cuoi", 1, cuoi.getId());
+        dung("IT-B42-03 ten ho ghi ro da chuyen di", cuoi.toString().endsWith("(đã chuyển đi)"));
+        dung("IT-B42-03 ho dang o khong bi ghi nham", !ds.get(0).toString().contains("chuyển đi"));
+        dung("IT-B42-04 cac tab khac van chi thay ho dang o",
+                hoKhau.layHoDangO().stream().noneMatch(h -> h.getId() == 1));
+
+        // Ho moi vao dung can do khong phai ganh no cua ho cu
+        HoKhau moi = ho("HK-B42", hoKhau.layHo(1).getCanHoId(), HOM_NAY);
+        hoKhau.themHo(moi);
+        bang("IT-B42-05 ho moi cung can khong mang no cua ho cu", 0,
+                thuPhi.layCongNoConLai(moi.getId()).size());
+        bang("IT-B42-05 no van gan voi ho cu", no, tongNo(1));
+
+        for (PhaiThu p : thuPhi.layCongNoConLai(1)) {
+            khongLoi("IT-B42-06 thu no cua ho da chuyen di: " + p.getTenKhoanThu(),
+                    () -> thuPhi.ghiNhanNop(p.getId(), p.getConNo(), HOM_NAY, "TIEN_MAT", null));
+        }
+        bang("IT-B42-06 het no", 0, thuPhi.layCongNoConLai(1).size());
+        dung("IT-B42-07 het no nhung phieu con huy duoc thi ho van hien", coTrongThuPhi(1));
+        thuPhi.huyPhieu(thuPhi.layLichSuNop(1).stream()
+                .filter(p -> !p.isDaHuy() && HOM_NAY.equals(p.getNgayNop()))
+                .findFirst().orElseThrow().getId(), "Thu nhầm");
+        bang("IT-B42-07 huy phieu thi no quay lai", 1, thuPhi.layCongNoConLai(1).size());
+        nemLoi("IT-B42-08 ho da chuyen di khong nhan dong gop", "đã chuyển đi",
+                () -> thuPhi.ghiNhanDongGop(3, 1, new BigDecimal("50000"), HOM_NAY, "TIEN_MAT", null));
+
+        // Het no va moi khoan da dong thi khong con viec gi o tab Thu phi
+        PhaiThu conLai = thuPhi.layCongNoConLai(1).get(0);
+        thuPhi.ghiNhanNop(conLai.getId(), conLai.getConNo(), HOM_NAY, "TIEN_MAT", null);
+        sql("UPDATE khoan_thu SET trang_thai = 'DA_DONG'");
+        dung("IT-B42-09 het no, khoan da dong: ho roi khoi danh sach", !coTrongThuPhi(1));
+        dung("IT-B42-09 ho dang o van hien", coTrongThuPhi(2));
+    }
+
+    /** BUG-44: ho doi so xe sau khi da tao phi gui xe. */
+    private static void kiemThuTinhLaiPhiXe() throws Exception {
+        datLaiCsdl();
+        auth.dangNhap("admin", "admin123");
+        DichVuService dv = new DichVuService();
+        KhoanThu kt = new KhoanThu();
+        kt.setTenKhoanThu("Gửi xe B44");
+        kt.setCachTinh(KhoanThu.THEO_SO_LUONG);
+        kt.setDoiTuong(KhoanThu.XE_MAY);
+        kt.setDonGia(new BigDecimal("70000"));
+        kt.setKyThu("2027-B44");
+        kt.setNgayBatDau(HOM_NAY.minusDays(1));
+        kt.setHanNop(HOM_NAY.plusDays(20));
+        kt.setNguoiTaoId(Session.getIdNguoiDung());
+        int id = khoanThu.taoKhoanThu(kt).khoanThuId();
+        bang("IT-B44-01 vua tao xong thi khong ho nao lech", 0, khoanThu.layHoChuaCo(id).size());
+        PhaiThu pt = phaiThuCua(3, id);
+        bang("IT-B44-01 ho 3 co 1 xe", new BigDecimal("70000"), pt.getSoTienPhaiNop().setScale(0));
+        thuPhi.ghiNhanNop(pt.getId(), pt.getConNo(), HOM_NAY, "TIEN_MAT", null);
+
+        PhuongTien xe = new PhuongTien();
+        xe.setHoKhauId(3);
+        xe.setBienSo("29B1-44444");
+        xe.setLoaiXe(PhuongTien.XE_MAY);
+        xe.setNgayDangKy(HOM_NAY);
+        dv.themPhuongTien(xe);
+        List<KhoanThuService.HoChuaCo> ds = khoanThu.layHoChuaCo(id);
+        bang("IT-B44-02 ho them xe duoc de xuat tinh lai", "3", ds.stream()
+                .map(x -> String.valueOf(x.ho().getId())).reduce("", String::concat));
+        bang("IT-B44-02 phai thu them dung mot xe", new BigDecimal("70000"),
+                ds.get(0).chenhLech().setScale(0));
+        khoanThu.boSungHo(id, List.of(3));
+        bang("IT-B44-03 tinh lai duoc du khoan da co phieu", new BigDecimal("140000"),
+                phaiThuCua(3, id).getSoTienPhaiNop().setScale(0));
+        bang("IT-B44-03 tu da nop du thanh nop mot phan", PhaiThu.NOP_MOT_PHAN,
+                phaiThuCua(3, id).getTrangThai());
+        bang("IT-B44-03 tinh lai xong thi het lech", 0, khoanThu.layHoChuaCo(id).size());
+
+        sql("DELETE FROM phuong_tien WHERE ho_khau_id = 3");
+        nemLoi("IT-B44-04 da nop nhieu hon so moi thi phai huy phieu truoc", "đã nộp 70.000",
+                () -> khoanThu.boSungHo(id, List.of(3)));
+        bang("IT-B44-04 bi chan thi so phai nop giu nguyen", new BigDecimal("140000"),
+                phaiThuCua(3, id).getSoTienPhaiNop().setScale(0));
+        thuPhi.huyPhieu(thuPhi.layLichSuNop(3).get(0).getId(), "Nhập nhầm xe");
+        khongLoi("IT-B44-05 huy phieu roi thi tinh lai duoc", () -> khoanThu.boSungHo(id, List.of(3)));
+        bang("IT-B44-05 khong con xe thi khong con no khoan nay", 0, (int) thuPhi.layCongNoConLai(3)
+                .stream().filter(p -> p.getKhoanThuId() == id).count());
+
+        int hoKhac = so("SELECT MIN(ho_khau_id) FROM phai_thu WHERE ho_khau_id <> 3 AND khoan_thu_id = " + id);
+        sql("DELETE FROM phuong_tien WHERE ho_khau_id = " + hoKhac);
+        khoanThu.boSungHo(id, List.of(hoKhac));
+        bang("IT-B44-06 chua nop gi ma het xe thi bo dong phai thu", 0,
+                so("SELECT COUNT(*) FROM phai_thu WHERE khoan_thu_id = " + id + " AND ho_khau_id = " + hoKhac));
+        sql("UPDATE can_ho SET dien_tich = dien_tich + 1 WHERE id = 1");
+        bang("IT-B44-07 phi theo dien tich da bao thi khong doi theo (BUG-40)", 0,
+                khoanThu.layHoChuaCo(1).size());
+    }
+
+    /** BUG-45: ca ho di thi xe ngung gui, khach tam tru het han. */
+    private static void kiemThuHoDiThiXeVaTamTruDung() throws Exception {
+        datLaiCsdl();
+        auth.dangNhap("ketoan", "ketoan123");
+        DichVuService dv = new DichVuService();
+        int xeDangGui = so("SELECT COUNT(*) FROM phuong_tien WHERE ho_khau_id = 2 AND ngay_ngung IS NULL");
+        dung("IT-B45-01 ho 2 dang gui xe", xeDangGui > 0);
+        int xeHoKhac = so("SELECT COUNT(*) FROM phuong_tien WHERE ho_khau_id <> 2 AND ngay_ngung IS NULL");
+        hoKhau.themTamTru(tamTru(2));
+        TamTru sau = tamTru(2);
+        sau.setTuNgay(HOM_NAY.plusDays(10));
+        sau.setDenNgay(HOM_NAY.plusDays(20));
+        hoKhau.themTamTru(sau);
+        chuyenDi(2);
+        bang("IT-B45-02 moi xe cua ho ngung tu hom nay", 0,
+                (int) dv.layDanhSachPhuongTien().stream()
+                        .filter(x -> x.getHoKhauId() == 2 && x.dangGui()).count());
+        bang("IT-B45-02 xe ho khac khong bi dong toi", xeHoKhac,
+                so("SELECT COUNT(*) FROM phuong_tien WHERE ho_khau_id <> 2 AND ngay_ngung IS NULL"));
+        bang("IT-B45-03 khong con tam tru nao sau hom nay", 0,
+                so("SELECT COUNT(*) FROM tam_tru WHERE ho_khau_id = 2 AND den_ngay > CURDATE()"));
+        dung("IT-B45-03 dot dang o van con trong lich su",
+                so("SELECT COUNT(*) FROM tam_tru WHERE ho_khau_id = 2") > 0);
+        PhuongTien xe = dv.layDanhSachPhuongTien().stream()
+                .filter(x -> x.getHoKhauId() == 2).findFirst().orElseThrow();
+        xe.setNgayNgung(null);
+        nemLoi("IT-B45-04 khong gui lai xe cho ho da di", "đã chuyển đi", () -> dv.capNhatPhuongTien(xe));
+        xe.setHoKhauId(5);
+        khongLoi("IT-B45-05 xe do chuyen sang ho khac gui tiep duoc", () -> dv.capNhatPhuongTien(xe));
+    }
+
+    /** BUG-46: trang thai tam vang di theo ngay cua dot dang ky. */
+    private static void kiemThuTamVangTheoNgay() throws Exception {
+        datLaiCsdl();
+        auth.dangNhap("ketoan", "ketoan123");
+        hoKhau.themTamVang(tamVang(11, HOM_NAY.plusDays(30), HOM_NAY.plusDays(60)));
+        bang("IT-B46-01 dot chua bat dau: van Thuong tru", NhanKhau.THUONG_TRU,
+                timNhanKhau(11).getTrangThai());
+        sql("UPDATE tam_vang SET tu_ngay = '" + HOM_NAY + "' WHERE nhan_khau_id = 11");
+        bang("IT-B46-02 den ngay thi tu thanh Tam vang", NhanKhau.TAM_VANG,
+                timNhanKhau(11).getTrangThai());
+        hoKhau.ghiNhanBienDong(bienDong(11, BienDongNhanKhau.SINH, HOM_NAY));
+        bang("IT-B46-03 ghi Sinh khong lam mat trang thai Tam vang", NhanKhau.TAM_VANG, trangThaiNk(11));
+
+        sql("UPDATE tam_vang SET tu_ngay = '" + HOM_NAY.minusDays(5) + "' WHERE nhan_khau_id = 11");
+        hoKhau.ghiNhanBienDong(bienDong(11, BienDongNhanKhau.CHUYEN_DI, HOM_NAY));
+        BienDongNhanKhau ve = bienDong(11, BienDongNhanKhau.CHUYEN_DEN, HOM_NAY);
+        ve.setHoKhauMoiId(6);
+        hoKhau.ghiNhanBienDong(ve);
+        bang("IT-B46-04 di roi ve: khong bi dot cu keo lai Tam vang", NhanKhau.THUONG_TRU,
+                timNhanKhau(11).getTrangThai());
+        bang("IT-B46-04 dot cu van con trong lich su", 1,
+                so("SELECT COUNT(*) FROM tam_vang WHERE nhan_khau_id = 11"));
+
+        NhanKhau con8 = timNhanKhau(8);
+        sql("UPDATE tam_vang SET den_ngay = '" + HOM_NAY.plusDays(9) + "' WHERE nhan_khau_id = 8");
+        sql("UPDATE nhan_khau SET trang_thai = 'TAM_VANG' WHERE id = 8");
+        con8.setTrangThai(NhanKhau.DA_CHUYEN_DI);
+        hoKhau.capNhatNhanKhau(con8);
+        bang("IT-B46-05 sua form thanh chuyen di cung ket thuc dot tam vang", 0,
+                so("SELECT COUNT(*) FROM tam_vang WHERE nhan_khau_id = 8 AND den_ngay >= CURDATE()"));
+    }
+
+    /** BUG-47: chu ho cua ho da di quay lai vao ho khac. */
+    private static void kiemThuChuHoCuQuayLai() throws Exception {
+        datLaiCsdl();
+        auth.dangNhap("ketoan", "ketoan123");
+        BienDongNhanKhau tuVao = bienDong(5, BienDongNhanKhau.CHUYEN_DEN, HOM_NAY);
+        tuVao.setHoKhauMoiId(3);
+        khongLoi("IT-B47-01 chu ho ghi Chuyen den vao chinh ho minh", () -> hoKhau.ghiNhanBienDong(tuVao));
+        BienDongNhanKhau sangHoKhac = bienDong(5, BienDongNhanKhau.TACH_HO, HOM_NAY);
+        sangHoKhac.setHoKhauMoiId(4);
+        nemLoi("IT-B47-01 chu ho dang o van khong roi ho duoc", "đang là chủ hộ",
+                () -> hoKhau.ghiNhanBienDong(sangHoKhac));
+
+        chuyenDi(1);
+        HoKhau moi = ho("HK-B47", hoKhau.layHo(1).getCanHoId(), HOM_NAY);
+        hoKhau.themHo(moi);
+        BienDongNhanKhau ve = bienDong(1, BienDongNhanKhau.CHUYEN_DEN, HOM_NAY);
+        ve.setHoKhauMoiId(moi.getId());
+        khongLoi("IT-B47-02 chu ho cu vao ho moi", () -> hoKhau.ghiNhanBienDong(ve));
+        bang("IT-B47-02 quan he o ho cu khong mang theo", null,
+                chuoi("SELECT quan_he_chu_ho FROM nhan_khau WHERE id = 1"));
+        moi.setChuHoId(1);
+        khongLoi("IT-B47-03 lam chu ho moi", () -> hoKhau.capNhatHo(moi));
+        bang("IT-B47-04 ho cu van giu ten de doi no", "Lê Văn Hùng", hoKhau.layHo(1).getTenChuHo());
+        bang("IT-B47-04 no van o ho cu", 2, thuPhi.layCongNoConLai(1).size());
+        HoKhau cu = hoKhau.layHo(1);
+        dung("IT-B47-05 form sua ho cu van co ten chu ho",
+                hoKhau.layNguoiChonLamChu(cu).stream().anyMatch(n -> n.getId() == 1));
+        khongLoi("IT-B47-05 luu lai ho cu", () -> hoKhau.capNhatHo(cu));
+
+        HoKhau hk5 = hoKhau.layHo(5);
+        hk5.setChuHoId(1);
+        nemLoi("IT-B47-06 van khong lam chu hai ho dang o", "chủ hộ của một hộ khác",
+                () -> hoKhau.capNhatHo(hk5));
+        csdlTuChoi("IT-B47-06 CSDL cung chan", "uq_hokhau_chuho_dang_o",
+                "UPDATE ho_khau SET chu_ho_id = 1 WHERE id = 5");
+    }
+
+    /** BUG-48: doi chu ho thi cot quan he phai doi theo. */
+    private static void kiemThuDoiChuHo() throws Exception {
+        datLaiCsdl();
+        auth.dangNhap("ketoan", "ketoan123");
+        HoKhau h = hoKhau.layHo(2);
+        h.setChuHoId(3);
+        hoKhau.capNhatHo(h);
+        bang("IT-B48-01 chu moi mang quan he Chu ho", "Chủ hộ",
+                chuoi("SELECT quan_he_chu_ho FROM nhan_khau WHERE id = 3"));
+        bang("IT-B48-01 chu cu khong con ghi Chu ho", null,
+                chuoi("SELECT quan_he_chu_ho FROM nhan_khau WHERE id = 2"));
+        bang("IT-B48-01 nguoi khac giu nguyen", "Con",
+                chuoi("SELECT quan_he_chu_ho FROM nhan_khau WHERE id = 4"));
+        sql("UPDATE nhan_khau SET quan_he_chu_ho = 'Chồng' WHERE id = 2");
+        h.setNgayLap(h.getNgayLap().minusDays(1));
+        hoKhau.capNhatHo(h);
+        bang("IT-B48-02 luu ho ma khong doi chu thi khong dong toi quan he", "Chồng",
+                chuoi("SELECT quan_he_chu_ho FROM nhan_khau WHERE id = 2"));
+    }
+
+    private static PhaiThu phaiThuCua(int hoId, int khoanThuId) throws SQLException {
+        return thuPhi.layToanBoCongNo(hoId).stream()
+                .filter(p -> p.getKhoanThuId() == khoanThuId).findFirst().orElseThrow();
+    }
+
+    private static void chuyenDi(int hoId) throws SQLException {
+        HoKhau h = hoKhau.layHo(hoId);
+        h.setTrangThai(HoKhau.DA_CHUYEN_DI);
+        hoKhau.capNhatHo(h);
+    }
+
+    private static boolean coTrongThuPhi(int hoId) throws SQLException {
+        return hoKhau.layHoDeThuPhi().stream().anyMatch(h -> h.getId() == hoId);
+    }
+
+    private static BigDecimal tongNo(int hoId) throws SQLException {
+        return thuPhi.layCongNoConLai(hoId).stream().map(PhaiThu::getConNo)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /** BUG-32: them nguoi vao ho dung luc may khac dang chuyen ca ho di. */
